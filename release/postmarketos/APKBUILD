@@ -1,0 +1,40 @@
+# Builds Sparrow as a package for postmarketOS and Alpine Linux, from the folder this file is
+# in (nothing is downloaded but the block lists). On the phone or computer:
+#   doas apk add alpine-sdk && abuild-keygen -a -i     (once)
+#   cd postmarketos && abuild -r                       (the package lands under ~/packages)
+#   doas apk add ~/packages/*/*/sparrow-browser-*.apk         (packages/<folder>/<arch>/)
+# "sh install.sh" in the main folder does the same without making a package.
+pkgname=sparrow-browser
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Light web browser for old computers and phones"
+url="https://github.com/ChloeZoey/sparrow-browser"
+arch="all"
+license="GPL-3.0-or-later"
+depends="webkit2gtk-4.1 bubblewrap xdg-dbus-proxy glib-networking ca-certificates
+	adwaita-icon-theme hicolor-icon-theme python3"
+makedepends="webkit2gtk-4.1-dev python3 pkgconf"
+options="!check net"                    # net: the build downloads the block lists
+source=""
+
+# the sources: the folder above (the testers' zip) or two above (the project itself)
+_top() {
+	if [ -f "$startdir/../sparrow.c" ]; then echo "$startdir/.."; else echo "$startdir/../.."; fi
+}
+
+prepare() {
+	mkdir -p "$builddir"
+	cd "$(_top)"
+	cp -r *.c *.h *.js Makefile sparrow.desktop icons light portal tools "$builddir"/
+	[ -d filters ] && cp -r filters "$builddir"/
+	rm -f "$builddir"/*.js.h
+	default_prepare
+}
+
+build() {
+	make PREFIX=/usr
+}
+
+package() {
+	make install-files DESTDIR="$pkgdir" PREFIX=/usr
+}

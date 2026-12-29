@@ -1,0 +1,24 @@
+# Instead of <TAB> Try <TAB> Debian package <TAB> Note
+Webmail (Gmail, Outlook, Yahoo)	Claws Mail	claws-mail	Small mail program for any account that offers IMAP or POP. Gmail and Outlook accounts need an app password or their sign-in plug-in.
+Webmail (Gmail, Outlook, Yahoo)	Sylpheed	sylpheed	Another small, long-established mail program.
+Webmail (Gmail, Outlook, Yahoo)	Thunderbird	thunderbird	Friendlier and has a calendar, but needs a good deal more memory than the two above.
+Webmail (Gmail, Outlook, Yahoo)	Mutt / aerc	neomutt aerc	In the terminal, with no window at all: the lightest way to read mail.
+Google Docs, Word Online	AbiWord	abiword	Light word processor that opens .doc and .docx files.
+Google Sheets, Excel Online	Gnumeric	gnumeric	Spreadsheet that opens .xls and .xlsx files.
+Google Docs, Sheets and Slides together	LibreOffice	libreoffice	Complete, but large. Install only the parts you use (libreoffice-writer, libreoffice-calc, libreoffice-impress).
+Google Keep, Notion, online notes	Mousepad / Zim	mousepad zim	Mousepad is a plain text editor; Zim is a desktop wiki for linked notes.
+Online PDF viewers and the browser's PDF reader	MuPDF / Zathura	mupdf zathura	PDF viewers that need much less memory than a browser's built-in reader.
+YouTube and other video sites	mpv with yt-dlp	mpv yt-dlp	Sparrow already hands YouTube videos to mpv. It also plays local files and has a light output mode.
+Spotify web player, online music	Audacious / cmus	audacious cmus	Audacious has a window; cmus runs in the terminal.
+Podcast websites	gPodder	gpodder	Downloads episodes to listen to without a browser tab.
+News sites, feed readers on the web	Liferea / Newsboat	liferea newsboat	Reads the RSS feeds of most sites. Newsboat is a terminal program.
+Google Photos, web galleries	Geeqie / feh	geeqie feh	Look through pictures on your own disk quickly.
+Facebook Messenger, Discord, web chat	Pidgin	pidgin	Many chat services in one small program (some need add-ons).
+IRC and chat rooms in a web page	WeeChat / irssi	weechat irssi	Terminal chat clients that use almost no memory.
+Cloud file managers	PCManFM	pcmanfm	File manager that also opens remote folders (SFTP, network shares).
+Online password managers	KeePassXC	keepassxc	Keeps your passwords in a file you own. Qt-based, moderate size.
+Web torrent sites and downloaders	Transmission	transmission-gtk	Small download program.
+Online calendars	Osmo / Calcurse	osmo calcurse	Calendar and to-do list on your own computer.
+Online e-book readers	FBReader	fbreader	Reads EPUB and FB2.
+Online calculators and converters	Galculator	galculator	Calculator with scientific and unit modes.
+Web pages that only need reading	Dillo / NetSurf / w3m	dillo netsurf-gtk w3m	Very small web browsers with little or no JavaScript: for your own pages, text sites, and as a fallback when Sparrow is too heavy.

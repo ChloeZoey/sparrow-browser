@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Sparrow Browser
+GenericName=Web Browser
+Comment=Light web browser for old computers
+Exec=sparrow %U
+Icon=io.github.ChloeZoey.SparrowBrowser
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=sparrow
+# phone shells list only programs that say they fit a phone (Phosh, Plasma Mobile)
+X-Purism-FormFactor=Workstation;Mobile;
+X-KDE-FormFactor=desktop;tablet;handset;

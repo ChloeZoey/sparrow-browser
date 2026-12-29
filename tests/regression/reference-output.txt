@@ -1,0 +1,207 @@
+== t4
+target=_blank link: page /linked - Sparrow | web processes=1 (expect 1: opener unloaded)
+back: links - Sparrow
+download link: title=links - Sparrow | files=statement.csv | session:
+    0
+    http://127.0.0.1:8765/links
+== t1
+blocker on : AD a=blocked b=blocked c=blocked control=LOADED - Sparrow
+blocker off: AD a=LOADED b=LOADED c=LOADED control=LOADED - Sparrow
+cookie set - Sparrow
+after restart: cookie=[sess=abc] - Sparrow
+js default: js-on - Sparrow
+js disabled: js-off - Sparrow
+download dir: statement.csv
+expired cert title: https://expired.badssl.com/ - Sparrow
+== t2
+blocker on : AD a=blocked b=blocked c=blocked control=LOADED - Sparrow
+blocker off: AD a=LOADED b=LOADED c=LOADED control=LOADED - Sparrow
+popup open, title: child - Sparrow
+popup closed: got reply-from-popup - Sparrow
+3 tabs, web processes=1 title=page /three - Sparrow
+switched: web processes=1 title=page /one - Sparrow
+closed one: title=page /two - Sparrow procs=1
+typed address: page /typed - Sparrow
+new tab: Start - Sparrow procs=1
+session:
+   2
+   http://127.0.0.1:8765/typed
+   http://127.0.0.1:8765/three
+   sparrow:home
+after password: web processes=2 (expect 2)
+== t3
+3 URLs at once: web processes=1 title=page /three - Sparrow
+next: page /one - Sparrow procs=1
+== i1
+show fetched: bg.png biglink.png big.png content-unsized.png dynamic-small.png logo.svg navunsized.png set1.png small.png 
+large fetched: dynamic-small.png logo.svg logo.svg navunsized.png small.png 
+  -> click first big image
+  fetched on click: big.png 
+  -> click image inside a link
+  fetched on click: biglink.png  | still on page: img - Sparrow
+  second click follows link: page /elsewhere - Sparrow
+none fetched: 
+large fetched: logo.svg logo.svg navunsized.png small.png 
+  (with page JavaScript off)
+== i2
+held at start, fetched: 0
+picture in a link with a mousedown trap: fetched [a.png ] start
+under a see-through layer: fetched [b.png ] start
+told to ignore the mouse: fetched [c.png ] start
+under a visible menu (page's click expected): fetched [] ev=5 last=menu
+on text over a picture (page's click expected): fetched [] ev=5 last=headline
+beside that text: fetched [e.png ] start
+picture that is not there: fetched [missing.png ] start
+  tried again: fetched [missing.png ] start
+hand moved while pressing: fetched [a.png ] start
+double click: fetched [a.png ] start
+  a later click follows the link: fetched [] page /elsewhere
+slide picture: fetched [slide1.png ] start
+  next slide stays held: fetched [] ev=5 last=-
+--- right click
+click without loading, link (page blocks its own menu): fetched [] page /elsewhere
+click without loading, script handler: fetched [] ev=7 last=trusted=false
+click without loading, handler opening a window: fetched [] ev=7 last=popup
+(picture of the menu on a loaded image: i2-menu-loaded.png)
+== f1
+page 1 before click: [/third.js ]
+page 1 after click:  [/frame /third.js ]
+page 2 same tab, before click: [] (must not contain /frame2)
+page 2 after click: [/frame2 ]
+== l1
+normal view title: SCRIPTS RAN - Sparrow
+light view title:  SCRIPTS RAN - Sparrow | image fetched: 0
+none: fetched [/frame /third.js ]
+block-third-party-scripts: fetched [/frame ]
+click-frames: fetched [/third.js ]
+  after clicking the button: fetched [/frame /third.js ]
+== t7
+option off (default): banner=block content=block - Sparrow | compiled annoy sets: 5
+option on at startup: banner=none content=block - Sparrow | compiled annoy sets: 5
+on, but off for this site: banner=block content=block - Sparrow
+before menu toggle: banner=block content=block - Sparrow
+== y3
+  results page: TOTAL PSS 250 MB  private 179 MB  swap 0 MB
+clicked a title -> window: Modern Linux... on a Mac Plus - Sparrow
+  watch page: TOTAL PSS 281 MB  private 211 MB  swap 0 MB
+== sf
+redirect:  Warning: dangerous site - Sparrow | requests reaching the site: 0
+typed:     Warning: dangerous site - Sparrow | reached: 0
+link:      Warning: dangerous site - Sparrow | reached: 0
+frame:     framer - Sparrow | reached: 0
+warnings off: BAD PAGE LOADED - Sparrow | reached: 1
+== sf3
+opened directly: Warning: dangerous site - Sparrow | reached: 0
+typed without http (becomes https): Warning: dangerous site - Sparrow
+typed in bar: Warning: dangerous site - Sparrow
+frame page after another page: framer - Sparrow
+== cu2
+custom list: 1 rules, 0 unsupported
+opened directly: Warning: dangerous site - Sparrow | reached: 0
+  go back -> Start - Sparrow | sparrow:home
+  open it anyway -> BAD PAGE LOADED - Sparrow | reached: 1
+== d1
+light (dark=true ): inverted=true - Sparrow
+darksite (dark=true ): inverted=false - Sparrow
+own (dark=true ): inverted=false prefersDark=true - Sparrow
+off (dark=false ): inverted=false - Sparrow
+siteoff (dark=true dark=false): inverted=false - Sparrow
+home (dark=true ): Start - Sparrow
+== yt2
+   typed youtube.com: light | https://www.youtube.com/
+   search 'linux' from the light page: light | https://www.youtube.com/results?search_query=linux
+   search 'debian' from the light page: light | https://www.youtube.com/results?search_query=debian
+   search 'antix' from the light page: light | https://www.youtube.com/results?search_query=antix
+   search 'sparrow' from the light page: light | https://www.youtube.com/results?search_query=sparrow
+   typed m.youtube.com: light | https://www.youtube.com/
+   a video page: title=Linux Mint 27 BETA Is HERE! Everything You Need to Know! - Sparrow | https://www.youtube.com/watch?v=CwRZF1h-8CI
+   back: light | https://www.youtube.com/
+   short youtu.be link: title=Linux Mint 27 BETA Is HERE! Everything You Need to Know! - Sparrow | https://www.youtube.com/watch?v=CwRZF1h-8CI&feature=youtu.be
+--- after a full visit leaves a service worker
+   full visit: YouTube - Sparrow
+   reopened: light | https://www.youtube.com/
+   search: light | https://www.youtube.com/results?search_query=linux
+   search again: light | https://www.youtube.com/results?search_query=debian
+light view shown 10 times
+== s5
+### bookmarks
+   SCHEMES xhr-refused fetch-refused frame:cross-origin - Sparrow
+   link from a web page to sparrow:home -> http://127.0.0.1:8770/schemes | SCHEMES xhr-refused fetch-refu
+   typed/own start page still works: Start - Sparrow
+### danger list
+   http://localhost.:8770/small -> Warning: dangerous site - Sp | server hit: 0
+   http://sub.localhost:8770/small -> small - Sparrow | server hit: 1
+   http://a.b.localhost.:8770/small -> small - Sparrow | server hit: 1
+   'open anyway' on the dotted name -> small - Sparrow
+   new-tab link: tabs [http://127.0.0.1:8770/blank-link http://localhost:8770/small ] hit: 0 | Warning: dangerous site - Spar
+### downloads
+   cross-site frame: saved []
+   loop of 12, nobody answers: saved []
+   after pressing Escape (cancel): saved []
+   run.sh, Enter pressed (default is Cancel): saved []
+   ordinary file, Enter pressed (default is Download): saved [statement.csv ]
+### blocked count
+   spam done - Sparrow
+### user@host, perms
+   config folder mode now: 700
+== s6
+   http://evil.test/x -> Warning: dangerous site - Spar
+   http://login.evil.test/x -> Warning: dangerous site - Spar
+   http://a.b.EVIL.test./x -> Warning: dangerous site - Spar
+   http://notevil.test/x -> http://notevil.test/x - Sparro
+   http://evil.test.example/x -> http://evil.test.example/x - S
+   http://login.bad.sparrow-qa-nonexistent-zz.com/ -> Warning: dangerous site - Spar
+   http://sparrow-qa-nonexistent-zz.com/ -> http://sparrow-qa-nonexistent-
+   http://www.sparrow-qa-nonexistent-zz.com/ -> http://www.sparrow-qa-nonexist
+== s8
+### alert loop
+   after closing three: alerts done - Sparrow alive
+### popups
+   one click asking for 15 windows: tabs=4
+### popup that closes itself still works
+   got reply-from-popup - Sparrow
+### page closing its own tab
+   alive tabs=1 closer - Sparrow
+### unsaved form
+   after Stay and a second Ctrl+W: alive (should still ask)
+   'Leave page': DEAD
+### hung page with a second tab
+   after closing it: alive page /one - Sparrow tabs=1 page processes=1
+   process 157466 used 0 ticks in 2 s
+== post
+submitted: POSTs=1
+F5, dialog open: POSTs=1
+  Enter (default Cancel): POSTs=1 posted - Sparrow
+F5, 'Send again': POSTs=2
+back: form - Sparrow
+forward: POSTs=2 form - Sparrow
+typed mailto: form - Sparrow
+== dl
+very long name: nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn 
+name '../../.bashrc': bashrc nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn 
+   outside the folder: config data dl 
+same file twice: 1-nnnnnnnnnnnnnnnnnn bashrc nnnnnnnnnnnnnnnnnnnn 
+over a dangling link: 1-bashrc .bashrc _.._.bashrc bashrc  | written outside: no
+big download started: 1-bashrc big.zip big.zip.wkdownload 
+Ctrl+Q while downloading: alive=yes
+after it finished: alive=yes size=2000000  1-bashrc big.zip 
+== gate
+autodl-blob, unanswered: []
+autodl-attr, unanswered: []
+autodl-one, unanswered: []
+autodl-frame, unanswered: []
+exp?revoke, unanswered: []
+loop unanswered: []
+  after cancel: []
+blob .desktop, Enter (default Cancel): []
+export button, unanswered: []
+  Download: [export.csv ] content=[statement]
+plain file unanswered: []
+  Download: [statement.csv ]
+click then cancel: []
+  click the same link again, accept: [bashrc ]
+--- dialogs
+6 confirms 2 s apart, each answered: confirms yyyyyy - Sparrow
+50 alerts in a loop: alerts done - Sparrow
+CRITICAL: 0
+CRITICAL lines: 0

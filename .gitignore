@@ -1,0 +1,27 @@
+# Built by make
+/sparrow
+/ext/
+*.js.h
+*.o
+*.so
+
+# Block lists: made by tools/make-filters.py during the build (about 30 MB)
+/filters/*.json
+/filters/clean.rules
+
+# Testers' build: put the zip on a GitHub release instead
+/release/prebuilt/
+/release/*.zip
+
+# Python and editor leftovers
+__pycache__/
+*.pyc
+*~
+.*.swp
+
+# Test pictures and logs, if any are left in the project
+/tests/**/p-*.png
+*.log
+
+# LibreOffice lock files (they hold the editor's name and computer name)
+.~lock.*#

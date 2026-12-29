@@ -1,0 +1,10 @@
+# Busy site <TAB> its light version <TAB> address <TAB> what it is. Sparrow offers these itself (see lighter.h); keep both in step.
+CNN	CNN Lite	https://lite.cnn.com/	Same stories as text. An article page measured 4.8 MB of HTML on the normal site and 0.7 MB on Lite.
+NPR	NPR Text	https://text.npr.org/	Articles without pictures or players. An article was 13 KB.
+CBC	CBC Lite	https://www.cbc.ca/lite/news	CBC's own low-bandwidth edition.
+Christian Science Monitor	Text edition	https://www.csmonitor.com/layout/set/text/textedition	The newspaper's own text edition.
+YouTube	Sparrow's simple view	sparrow:simple	Search and video list in plain text; videos play in mpv. Needs mpv (see the lighter-programs list below).
+ESPN	Plain Text Sports	https://plaintextsports.com/	Live scores as plain text. Not ESPN's own: a different site with the same kind of content.
+The Guardian	Today's Guardian, minimalist	https://guardian.gyford.com/	One plain page of the day's paper. Unofficial.
+Slashdot	Alterslash	https://alterslash.org/	A plain digest of Slashdot's stories. Unofficial.
+weather.com	wttr.in	https://wttr.in/	The forecast for your area as plain text. A different service.

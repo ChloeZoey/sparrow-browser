@@ -1,0 +1,51 @@
+Sparrow Browser 0.1.0: a web browser for very small computers (test version)
+https://github.com/ChloeZoey/sparrow-browser
+
+INSTALL
+  Unzip, open a terminal in the unzipped folder, and run:
+      sh install.sh
+  It asks for your password, installs what Sparrow needs, then installs Sparrow.
+  Needs an internet connection. To remove it: sh install.sh uninstall
+
+  The program is already compiled for 64-bit PCs (x86_64) with Debian 12 / antiX 23 or
+  newer, or a current Fedora. On anything else (32-bit, ARM, Raspberry Pi) the script
+  compiles it, which takes a few minutes. "sh install.sh --build" forces that.
+
+PHONES (postmarketOS)
+  The same "sh install.sh" works on postmarketOS: it installs what is needed with apk
+  (asking for your password through doas), then compiles Sparrow on the phone. Or make a
+  package: the postmarketos folder has an APKBUILD; its first lines say how.
+  On a narrow screen Sparrow uses a phone layout: the main buttons at the bottom, a Tabs
+  button with the list of tabs, and a long press on Back, Forward or Tabs for their lists.
+
+TRY WITHOUT INSTALLING
+  If the system already has WebKitGTK 4.1 (64-bit PCs only):
+      chmod +x sparrow && ./sparrow
+
+WHERE IT HAS BEEN RUN
+  Developed and run on Debian 13 in a virtual machine. The compiled program is built
+  against Debian 12's libraries and has been run on a copy of them on that same machine,
+  not on a real Debian 12 or antiX 23 installation.
+  Fedora: NOT tried.
+  postmarketOS / Alpine: built and run on Alpine's libraries on a PC, and the phone layout
+  tried on a phone-sized virtual screen. NOT tried on a real phone, a touch screen, the
+  on-screen keyboard or an ARM processor: reports from phones are especially welcome.
+  Earlier test zips do not work on Debian 12 / antiX 23: please use this one or newer.
+  It has not been tried on real old hardware. Reports from any of these are very useful.
+
+KNOWN POINTS
+  - Click-to-load images (Settings, Page content): one click shows the picture and does nothing else.
+    Right-click it for "Click without loading the image". Tell us about sites where
+    either one misbehaves.
+  - "Graphics card" drawing (Settings, Speed and memory) is off by default. Leave it off unless
+    you want to test it; the first page after starting can take several seconds longer.
+  - This is a test version: keep your usual browser for anything important.
+
+WHEN REPORTING A PROBLEM, PLEASE SEND
+  - your distribution and version, and how much memory the computer has
+  - what you did, what you expected and what happened (a screenshot helps)
+  - the address of the page, if it is not private
+  - anything printed when Sparrow is started from a terminal
+  - the "Running on" lines of the About page (type sparrow:about in the address bar, or the
+    link at the bottom of the start page)
+  Check screenshots and terminal text for private details before sending.

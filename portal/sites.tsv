@@ -1,0 +1,72 @@
+# tested 2026-12-02: each address answered HTTP 200 from a plain fetch. Columns: group, name, address, text, HTML size in KB, script tags
+News	CNN Lite	https://lite.cnn.com/	Headlines and stories as plain text.	261	3
+News	NPR Text	https://text.npr.org/	NPR news without pictures or players.	6	0
+News	CBC Lite	https://www.cbc.ca/lite/news	Canadian news, low-bandwidth edition.	80	13
+News	Christian Science Monitor, text edition	https://www.csmonitor.com/layout/set/text/textedition	Plain-text edition of the newspaper.	35	9
+News	Concise News	https://concise.news/	Short summaries of the day's news.	255	16
+News	Timef	https://timef.com/	Text-only news front page.	55	2
+News	Brutalist Report	https://brutalist.report/	Headlines from many outlets on one plain page, sorted by topic.	558	1
+News	OTechy	https://now.otechy.com/	Headlines in a plain list.	239	9
+News	Lenexia	https://news.lenexia.com/	A plain headline page.	7	4
+News	Guardian, minimalist	https://guardian.gyford.com/	Today's Guardian on one plain page (unofficial).	2	4
+News	SkimFeed	https://skimfeed.com/	Many news and tech sources on one page.	276	6
+News	Legible News	https://legiblenews.com/	One edition a day, linked to Wikipedia.	16	2
+News	News As Facts	https://newsasfacts.com/	News stripped to the facts.	46	6
+News	Readspike	https://readspike.com/	Plain news reader.	206	3
+News	Clone	https://clone.fyi/	Plain news front page.	549	10
+News	Wikipedia Current events	https://en.wikipedia.org/wiki/Portal:Current_events	Each day's events, with links to articles.	425	4
+News	ScienceDaily	https://www.sciencedaily.com/	Science news, mostly text.	150	9
+News	Kagi News	https://news.kagi.com/	One-page daily news digest.	692	6
+Tech and discussion	Hacker News	https://news.ycombinator.com/	Technology and start-up news, with comments.	32	1
+Tech and discussion	hckr news	https://hckrnews.com/	Hacker News sorted by popularity.	52	3
+Tech and discussion	HackerWeb	https://hackerweb.app/	A tidy Hacker News reader.	5	2
+Tech and discussion	Lobsters	https://lobste.rs/	Technology link sharing and discussion.	53	2
+Tech and discussion	Alterslash	https://alterslash.org/	A plain version of Slashdot's stories.	107	2
+Tech and discussion	Tildes	https://tildes.net/	Quiet, ad-free discussion community.	149	2
+Tech and discussion	MetaFilter	https://www.metafilter.com/	Long-running community weblog.	79	9
+Tech and discussion	Pxlet	http://www.pxlet.com/	Index of Hacker News, Reddit, Slashdot and more.	10	16
+Tech and discussion	Tilde Club	https://tilde.club/	A shared Unix computer where people build personal pages.	142	0
+Tech and discussion	Mataroa	https://mataroa.blog/	Minimal blogging.	36	0
+Reference and reading	Wikipedia	https://en.wikipedia.org/	The encyclopedia.	258	5
+Reference and reading	Wiktionary	https://en.wiktionary.org/	Dictionary.	166	4
+Reference and reading	Standard Ebooks	https://standardebooks.org/	Carefully made free books.	14	0
+Reference and reading	Wayback Machine	https://web.archive.org/	Old copies of pages that no longer exist.	151	15
+Reference and reading	Linux man pages	https://man7.org/linux/man-pages/	Manual pages, plain HTML.	4	3
+Reference and reading	Text files	http://textfiles.com/	Archive of old text files from bulletin boards.	10	0
+Reference and reading	Gnod	http://www.gnod.com/	Discover music, books and films you might like.	19	6
+Search and tools	DuckDuckGo Lite	https://lite.duckduckgo.com/lite/	Search results as plain text.	2	0
+Search and tools	DuckDuckGo HTML	https://html.duckduckgo.com/html/	Search without JavaScript.	3	0
+Search and tools	Wiby	https://wiby.me/	Search a hand-picked index of small, old-style sites.	2	0
+Search and tools	FrogFind	https://frogfind.com/	Search made for old computers (Sparrow introduces itself as an old browser to it).	4	0
+Search and tools	Marginalia Search	https://marginalia-search.com/	Search that favours small and independent sites.	10	1
+Search and tools	Mojeek	https://www.mojeek.com/	Independent search engine with its own index.	6	2
+Search and tools	wttr.in	https://wttr.in/	Weather as plain text.	23	2
+Search and tools	weather.gov	https://forecast.weather.gov/	US weather forecasts without clutter.	121	17
+Search and tools	Plain Text Sports	https://plaintextsports.com/	Live scores as plain text.	28	1
+Search and tools	AllSports	https://allsports.org/	Sports headlines as a plain list.	129	19
+Search and tools	txti	http://txti.es/	Make a fast web page in a minute.	3	0
+Search and tools	Textise	https://www.textise.net/	Shows any page as plain text.	18	13
+Fun and small web	1MB Club	https://1mb.club/	Sites that fit in one megabyte.	289	0
+Fun and small web	512KB Club	https://512kb.club/	Sites that fit in half a megabyte.	225	1
+Fun and small web	250KB Club	https://250kb.club/	Sites that fit in a quarter of a megabyte.	111	1
+Fun and small web	XKCD	https://xkcd.com/	Webcomic.	7	5
+Fun and small web	SomaFM	https://somafm.com/	Listener-supported internet radio.	166	9
+Fun and small web	Space Jam (1996)	https://www.spacejam.com/1996/	The original film site, still online.	7	4
+Fun and small web	10KB Gallery	https://10kb.neocities.org/about.html	Art that fits in 10,000 bytes.	4	0
+Fun and small web	Gnoosic	http://www.gnoosic.com/	Find music from bands you like.	2	2
+Fun and small web	Gnooks	http://www.gnooks.com/	Find books from authors you like.	2	2
+Fun and small web	Gnovies	http://www.gnovies.com/	Find films you might like.	2	2
+Fun and small web	Afrika Radyo	http://afrikaradyo.com/	Internet radio of African and Middle Eastern music.	10	1
+Fun and small web	Haven	https://havenweb.org/	Self-hosted social network without ads or tracking.	5	0
+Small web directories	Kagi Small Web	https://kagi.com/smallweb/	A feed of recent posts from small independent blogs and sites.	39	8
+Small web directories	ooh.directory	https://ooh.directory/	A human-edited directory of blogs, by subject.	45	0
+Small web directories	Marginalia, explore	https://search.marginalia.nu/explore/random	A different small site every time you open it.	25	0
+Small web directories	Wiby, surprise me	https://wiby.me/surprise/	Jumps to a random page from Wiby's index of old-style sites.	1	0
+Small web directories	Search My Site	https://searchmysite.net/	Search for and submit personal sites and blogs.	10	4
+Small web directories	Neocities, browse	https://neocities.org/browse	Sites made by people on Neocities, newest and most visited.	224	9
+Small web directories	Now Now Now	https://nownownow.com/	Personal sites that have a "what I'm doing now" page.	10	0
+Small web directories	XXIIVV webring	https://webring.xxiivv.com/	A ring of personal sites that link to one another.	45	0
+Small web directories	IndieWeb	https://indieweb.org/	The movement for owning your own site; many links to personal sites.	46	6
+Small web directories	Yesterweb	https://yesterweb.org/	A community reviving the personal-site web.	138	2
+Small web directories	tilde.town	https://tilde.town/	Shared Unix server with hundreds of members' pages.	214	1
+Small web directories	Ye Olde Blogroll	https://blogroll.org/	A large list of blogs to follow.	526	1
