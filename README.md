@@ -8,6 +8,10 @@ It is not a new engine. Sparrow is a thin C program on top of the distribution's
 WebKitGTK, so security fixes for the engine arrive with your normal system
 updates. **Keep the system updated, especially if you use it for banking.**
 
+**This project is vibecoded:** the code was written by an AI assistant (Claude), directed and
+tested by its author. It has its own test suite (`tests/`) but has had no independent review or
+security audit, so read the code before relying on it for anything important.
+
 ## Install
 
 Debian, antiX and relatives:
