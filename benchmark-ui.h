@@ -574,6 +574,7 @@ static void show_benchmark_window(void) {
     gtk_box_pack_end(GTK_BOX(box), row, FALSE, FALSE, 0);
     gtk_container_add(GTK_CONTAINER(w), box);
     g_signal_connect(w, "destroy", G_CALLBACK(bench_closed), NULL);
+    g_signal_connect(w, "key-press-event", G_CALLBACK(on_escape_closes), BM.start);
     BM.window = w;
     for (int i = 0; i < 4; i++) g_signal_connect(BM.sets[i], "toggled", G_CALLBACK(bench_show_eta), NULL);
     g_signal_connect(BM.synth, "toggled", G_CALLBACK(bench_show_eta), NULL);

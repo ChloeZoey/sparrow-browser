@@ -29,6 +29,45 @@ static char *userdata_tool(void) {
 }
 
 /* Runs the helper and waits. Returns its output (to be freed), or NULL with *why set. */
+typedef struct { GMainLoop *loop; GtkWidget *said; GBytes *out, *err; GError *e; gboolean ok; } DataRun;
+
+static gboolean data_run_shown(gpointer x) {        /* only when it takes a moment */
+    DataRun *r = x;
+    r->said = gtk_message_dialog_new(front_window(), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO,
+                                     GTK_BUTTONS_NONE, "Working...");
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(r->said),
+        "Reading and writing the files. With much data this can take some minutes.");
+    g_signal_connect(r->said, "delete-event", G_CALLBACK(gtk_true), NULL);
+    gtk_widget_show(r->said);
+    return G_SOURCE_REMOVE;
+}
+
+static void data_run_done(GObject *p, GAsyncResult *res, gpointer x) {
+    DataRun *r = x;
+    r->ok = g_subprocess_communicate_finish(G_SUBPROCESS(p), res, &r->out, &r->err, &r->e) &&
+            g_subprocess_get_successful(G_SUBPROCESS(p));
+    g_main_loop_quit(r->loop);
+}
+
+/* Waits for the helper with the windows still drawn, but nothing else to press. */
+static gboolean data_run_wait(GSubprocess *p, GBytes **out, GBytes **err, GError **e) {
+    DataRun r = { g_main_loop_new(NULL, FALSE) };
+    GtkWidget *block = gtk_invisible_new();
+    gtk_grab_add(block);
+    guint timer = g_timeout_add(400, data_run_shown, &r);
+    g_subprocess_communicate_async(p, NULL, NULL, data_run_done, &r);
+    g_main_loop_run(r.loop);
+    if (!r.said) g_source_remove(timer);
+    else gtk_widget_destroy(r.said);
+    gtk_grab_remove(block);
+    gtk_widget_destroy(block);
+    g_main_loop_unref(r.loop);
+    *out = r.out;
+    *err = r.err;
+    if (r.e) g_propagate_error(e, r.e);
+    return r.ok && B.win;           /* told to end meanwhile: nothing more is started */
+}
+
 static char *userdata_run(const char *const *args, char **why) {
     char *python = g_find_program_in_path("python3"), *tool = userdata_tool();
     GPtrArray *argv = g_ptr_array_new();
@@ -42,7 +81,7 @@ static char *userdata_run(const char *const *args, char **why) {
         G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE, &e);
     GBytes *out = NULL, *err = NULL;
     char *result = NULL;
-    if (p && g_subprocess_communicate(p, NULL, NULL, &out, &err, &e) && g_subprocess_get_successful(p)) {
+    if (p && data_run_wait(p, &out, &err, &e)) {
         gsize n = 0;
         const char *data = out ? g_bytes_get_data(out, &n) : NULL;
         result = g_strndup(data ? data : "", n);
@@ -67,17 +106,22 @@ static char *userdata_run(const char *const *args, char **why) {
 }
 
 static void data_message(GtkWindow *over, const char *title, const char *detail) {
+    if (!B.win) return;             /* Sparrow is ending */
     GtkWidget *d = gtk_message_dialog_new(over, GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         GTK_MESSAGE_INFO, GTK_BUTTONS_CLOSE, "%s", title);
     if (detail) gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", detail);
+    g_object_ref(d);                /* it may go with its window while shown */
     gtk_dialog_run(GTK_DIALOG(d));
     gtk_widget_destroy(d);
+    g_object_unref(d);
 }
 
+/* The caller destroys it and gives back the reference: it may go with its window before that. */
 static GtkWidget *data_dialog(const char *title, const char *yes, GtkWidget **box) {
-    GtkWidget *d = gtk_dialog_new_with_buttons(title, GTK_WINDOW(B.win),
+    GtkWidget *d = gtk_dialog_new_with_buttons(title, front_window(),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         "_Cancel", GTK_RESPONSE_CANCEL, yes, GTK_RESPONSE_ACCEPT, NULL);
+    g_object_ref(d);
     *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_container_set_border_width(GTK_CONTAINER(*box), 12);
     gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))), *box, TRUE, TRUE, 0);
@@ -122,9 +166,10 @@ static void on_export_data(GtkButton *button, gpointer d) {
         as_zip = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(zip));
     }
     gtk_widget_destroy(dlg);
+    g_object_unref(dlg);
     if (!parts) return;
     GtkWidget *c = gtk_file_chooser_dialog_new(as_zip ? "Save the export" : "Choose where to put the folder",
-        GTK_WINDOW(B.win), as_zip ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
+        front_window(), as_zip ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
         "_Cancel", GTK_RESPONSE_CANCEL, as_zip ? "_Save" : "_Select", GTK_RESPONSE_ACCEPT, NULL);
     if (as_zip) {
         GDateTime *now = g_date_time_new_now_local();
@@ -142,8 +187,8 @@ static void on_export_data(GtkButton *button, gpointer d) {
         const char *args[] = { "export", B.confdir, B.datadir, dest, as_zip ? "zip" : "folder",
                                parts, NULL };
         char *why = NULL, *out = userdata_run(args, &why);
-        if (out) data_message(GTK_WINDOW(B.win), "Your data has been exported.", g_strstrip(out));
-        else data_message(GTK_WINDOW(B.win), "The export did not work.", why);
+        if (out) data_message(front_window(), "Your data has been exported.", g_strstrip(out));
+        else data_message(front_window(), "The export did not work.", why);
         g_free(out);
         g_free(why);
     }
@@ -157,7 +202,7 @@ static void restart_sparrow(int how);
 
 static void on_import_data(GtkButton *button, gpointer folder) {
     GtkWidget *c = gtk_file_chooser_dialog_new(folder ? "Choose the exported folder" : "Choose the exported zip file",
-        GTK_WINDOW(B.win), folder ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
+        front_window(), folder ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
         "_Cancel", GTK_RESPONSE_CANCEL, folder ? "_Select" : "_Open", GTK_RESPONSE_ACCEPT, NULL);
     char *src = gtk_dialog_run(GTK_DIALOG(c)) == GTK_RESPONSE_ACCEPT
         ? gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(c)) : NULL;
@@ -166,7 +211,7 @@ static void on_import_data(GtkButton *button, gpointer folder) {
     const char *look[] = { "inspect", src, NULL };
     char *why = NULL, *found = userdata_run(look, &why);
     if (!found || !*g_strstrip(found)) {
-        data_message(GTK_WINDOW(B.win), "Nothing to import there.", why);
+        data_message(front_window(), "Nothing to import there.", why);
         g_free(found);
         g_free(why);
         g_free(src);
@@ -188,6 +233,7 @@ static void on_import_data(GtkButton *button, gpointer folder) {
     gtk_widget_show_all(dlg);
     char *parts = gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT ? ticked_parts(checks) : NULL;
     gtk_widget_destroy(dlg);
+    g_object_unref(dlg);
     if (parts) {
         const char *args[] = { "stage", src, B.confdir, B.datadir, parts, NULL };
         char *out = userdata_run(args, &why);
@@ -197,7 +243,7 @@ static void on_import_data(GtkButton *button, gpointer folder) {
             g_free(marker);
             restart_sparrow(AFTER_RESTORE);
         } else {
-            data_message(GTK_WINDOW(B.win), "The import did not work.", why);
+            data_message(front_window(), "The import did not work.", why);
         }
         g_free(out);
     }
@@ -410,7 +456,7 @@ static void on_import_browser(GtkButton *button, gpointer d) {
     char *why = NULL;
     GPtrArray *found = find_browsers(&why);
     if (!found->len) {
-        data_message(GTK_WINDOW(B.win), "No other browser's data was found.",
+        data_message(front_window(), "No other browser's data was found.",
             why ? why : "Looked for Firefox, LibreWolf, Waterfox, Pale Moon, SeaMonkey, Chrome, "
                         "Chromium, Brave, Edge, Vivaldi, Opera and Falkon. For any other, export "
                         "its bookmarks to an HTML file and import that from the bookmark window.");
@@ -474,6 +520,7 @@ static void on_import_browser(GtkButton *button, gpointer d) {
         g_string_free(did, TRUE);
     }
     gtk_widget_destroy(dlg);
+    g_object_unref(dlg);
     g_ptr_array_unref(found);
     Br.found = NULL;
     g_free(why);
@@ -499,4 +546,5 @@ static void data_section(GtkWidget *box) {
     gtk_widget_set_halign(other, GTK_ALIGN_START);
     g_signal_connect(other, "clicked", G_CALLBACK(on_import_browser), NULL);
     add(box, other);
+    index_add(other, "Import from another browser", "firefox chrome chromium vivaldi brave falkon");
 }

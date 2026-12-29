@@ -819,3 +819,32 @@ windows. Findings were reproduced before they were fixed. Not an independent aud
   POST loses the form; popups follow their opener's site settings; a frame from another port or
   subdomain is fetched although it shows a button; a hard kill within 30 seconds of starting with the
   graphics card on still counts as a crash; a file: bookmark is not taken back by an import.
+
+## Polish for 0.1.4 (2026-12-29)
+Every window looked at on a virtual screen with a simple window manager (Openbox), in light and dark,
+with normal and large text (17 point), at 800x600 and 1000x700, and on a phone's screen.
+- **Windows** open in the middle of the browser's instead of anywhere, partly off the screen, and
+  with large text they fit: contents wrap, and a window taller than the screen scrolls, so its
+  buttons can be reached (`s17.sh`; 0.1.3 fails it). The page names in Settings keep their room.
+- **Focus.** After a question asked from Settings, Settings is in front again, not the main window.
+  Escape closes Optimize and the speed test too, unless they are running.
+- **"How Sparrow is running"** is laid out anew (the user's wish): four large figures, the tabs, then
+  cards with an icon for every figure instead of paragraphs; its text can be copied with a button
+  (`s18.sh`). Looked at in light, dark, large text, 800x600, a phone's width and with KDE's icons.
+  Open it takes about 1 MB, as before, and gives it back when closed.
+- **Export and import** no longer freeze the windows; a note says that it is working.
+- **Search shortcuts.** One of the user's own that cannot work is named in Settings instead of ignored.
+- **Bookmarks.** A local file's bookmark comes back from an exported list.
+- **Simple view** keeps pages written from right to left that way when only the body says so.
+- **Unknown systems** get no `apt` command. "Try again" is not offered for a download made by the page
+  itself, which cannot be asked for again. The find bar and status line have space at their left;
+  one wording for printing; two more Settings buttons are found by the search.
+- **Being ended** (logging out) while an export or import runs ends Sparrow without a leftover question.
+- The full suite matched the reference on Debian 13 and on Debian 12's libraries, apart from the
+  differences tests/README.md lists; `windows.sh` and `about.sh` passed on both, `settings.sh`
+  (800x600) and `phone.sh` (360x720) on Debian 13, `t4 t2 s10 s15 s17 s18` on Alpine 3.25. The last three
+  small fixes and the new status window came after the full Debian 12 run; `t4 s13 s15 s17 s18` and
+  `windows.sh` were run there again. Not run on real
+  boards or phones.
+- Known and left: as for 0.1.3, without the file: bookmark. A broken rule in the user's own block list
+  is looked at twice.

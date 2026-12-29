@@ -30,7 +30,8 @@
                     el('title', { textContent: title }));
     // The light view has its own dark colours, so it must not be inverted too.
     document.documentElement.removeAttribute('data-sw-dark');
-    document.documentElement.replaceChildren(head, el('body', {}, ...nodes));
+    const dir = document.body ? document.body.dir : '';       // right-to-left pages stay so
+    document.documentElement.replaceChildren(head, el('body', { dir }, ...nodes));
     // A constructed sheet: a <style> element would be refused by many sites'
     // content security policy.
     const sheet = new CSSStyleSheet();
@@ -210,6 +211,7 @@
          el('p', { className: 'meta', textContent: [a.byline, a.siteName].filter(Boolean).join(' · ') }),
          body,
          el('p', { className: 'meta', textContent: 'Simple view. Press the book button for the full page.' }));
+    if (a.dir) document.body.dir = a.dir;
     return 'article';
   }
 

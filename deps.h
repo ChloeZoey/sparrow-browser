@@ -197,11 +197,13 @@ static gboolean install_packages(const char *names, void (*done)(int how)) {
 }
 
 static void show_install_command(const char *names) {
-    char *command = pkg_command(names);
-    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(B.win), GTK_DIALOG_DESTROY_WITH_PARENT,
-        GTK_MESSAGE_INFO, GTK_BUTTONS_CLOSE, "Install from a terminal");
-    gtk_message_dialog_format_secondary_markup(GTK_MESSAGE_DIALOG(d),
-        "Open a terminal and run:\n\n<tt><b>%s</b></tt>", command);
+    gboolean known = pkg_family() != PKG_UNKNOWN;       /* or there is no command to offer */
+    char *command = known ? pkg_command(names) : g_strdup(names);
+    GtkWidget *d = gtk_message_dialog_new(front_window(), GTK_DIALOG_DESTROY_WITH_PARENT,
+        GTK_MESSAGE_INFO, GTK_BUTTONS_CLOSE, known ? "Install from a terminal" : "Install it yourself");
+    gtk_message_dialog_format_secondary_markup(GTK_MESSAGE_DIALOG(d), known
+        ? "Open a terminal and run:\n\n<tt><b>%s</b></tt>"
+        : "Use your system's package manager to install:\n\n<tt><b>%s</b></tt>", command);
     g_signal_connect(d, "response", G_CALLBACK(gtk_widget_destroy), NULL);
     gtk_widget_show_all(d);
     g_free(command);
@@ -319,7 +321,7 @@ static void deps_recheck(int how) {
                   1u << DEPS_LATER | (restart ? 1u << DEPS_RESTART : 0));
         return;
     }
-    if (how == RUN_BY_HAND || how == RUN_IN_TERMINAL) {
+    if ((how == RUN_BY_HAND || how == RUN_IN_TERMINAL) && pkg_family() != PKG_UNKNOWN) {
         char *names = dep_names(depbar.asked), *command = pkg_command(names);
         char *text = g_strdup_printf(how == RUN_IN_TERMINAL
             ? "When the terminal has finished, press Check again. The command is: %s"

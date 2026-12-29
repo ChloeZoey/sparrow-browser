@@ -205,12 +205,14 @@ more processor time. Nothing has been tested on physical graphics hardware.
 
 ## How Sparrow is running
 
-Main menu, or Shift+Esc: memory of the computer, of Sparrow as a whole (browser
-window, page processes, network, video player), what each tab uses (biggest
-first; tabs that share a process say "shared"), asleep tabs, processor use, load,
-swap, memory pressure, data downloaded and requests blocked. "Put tab to sleep"
-frees a tab's memory. It updates every two seconds while open and costs nothing
-when closed. Memory is PSS (shared memory counted fairly).
+Main menu, or Shift+Esc. On top, four large figures: the computer's memory, Sparrow's share of
+it, processor use, and requests blocked. Below them the tabs, biggest first, with their state
+(showing, in background, asleep), memory (tabs that share a process say "shared"), data
+downloaded and kept on disk; "Put tab to sleep" frees a tab's memory. Then the details: where
+Sparrow's memory goes (pages, browser window, network, video player), programs, load, swap,
+waiting for memory, page cache, data of sites, and the graphics card. The button at the top
+right copies the figures as text, for a report. It updates every two seconds while open and
+costs nothing when closed. Memory is PSS (shared memory counted fairly).
 
 ## Making a weak machine cope
 

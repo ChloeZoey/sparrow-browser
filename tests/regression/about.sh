@@ -6,7 +6,7 @@
 rm -rf $P/data $P/config/sparrow/*
 [ -n "$DARK" ] && printf '[browser]\ndark=true\n' > $P/config/sparrow/config.ini
 printf '<title>linker</title><body style="margin:0"><a href="sparrow:about" style="display:block;font-size:60px">ABOUT LINK</a>' > $S/about-link.html
-start sparrow:home; pause 15
+start sparrow:home; for i in $(seq 120); do case "$(title)" in Start*) break;; esac; pause 0.5; done; pause 1   # the block lists come first
 typed() { key ctrl+l; xdotool type --delay 20 "$1"; xdotool key Return; pause 3; }
 typed sparrow:about; echo "typed on the start page: $(title)"
 python3 -I $S/shot.py $S/ab-top.png

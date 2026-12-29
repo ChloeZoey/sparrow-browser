@@ -233,6 +233,18 @@ printing, another tab in front: 2501 sheets, whole file
 printing, its tab closed: 2501 sheets, whole file
 printing, quit, 'stay open': 2501 sheets, whole file | running: yes
 quit after it is done, no question: running: no
+== s17
+text 10, status: in the middle, on the screen
+text 10, downloads: in the middle, on the screen
+text 10, bookmarks: in the middle, on the screen
+imported: file:///usr/share/doc/ https://example.org/ 
+text 17, status: in the middle, on the screen
+text 17, downloads: in the middle, on the screen
+text 17, bookmarks: in the middle, on the screen
+== s18
+page processes with two tabs loaded: 2
+both tabs told to sleep: 1, in front still: form - Sparrow
+form - Sparrow|long - Sparrow| after Go to tab on each
 == post
 submitted: POSTs=1
 F5, dialog open: POSTs=1

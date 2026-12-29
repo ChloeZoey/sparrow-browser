@@ -406,6 +406,7 @@ static void show_optimize_window(void) {
     gtk_box_pack_end(GTK_BOX(box), row, FALSE, FALSE, 0);
     gtk_container_add(GTK_CONTAINER(OPT.window), box);
     g_signal_connect(OPT.window, "destroy", G_CALLBACK(opt_closed), NULL);
+    g_signal_connect(OPT.window, "key-press-event", G_CALLBACK(on_escape_closes), OPT.start);
     fit_to_screen(OPT.window);
     gtk_widget_show_all(OPT.window);
 }

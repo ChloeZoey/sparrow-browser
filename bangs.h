@@ -148,20 +148,25 @@ static const Bang bangs[] = {
 
 static const char *const bang_help[] = { "bangs", "bang", NULL };
 
-/* "tag url" lines the user wrote in Settings. */
+/* Takes a "tag url" line apart (in place): the address, or NULL if it cannot work. */
+static char *bang_line(char *line, char **tag) {
+    line = g_strstrip(line);
+    char *sp = strpbrk(line, " \t");
+    if (!sp) return NULL;
+    *sp = 0;
+    char *url = g_strstrip(sp + 1);
+    *tag = line[0] == '!' ? line + 1 : line;
+    return **tag && g_str_has_prefix(url, "http") && strstr(url, "%s") ? url : NULL;
+}
+
+/* The lines the user wrote in Settings. */
 static char *custom_bang(const char *tag) {
     gsize n = 0;
     char **lines = g_key_file_get_string_list(B.cfg, "browser", "bangs-custom", &n, NULL);
     char *found = NULL;
     for (gsize i = 0; !found && i < n; i++) {
-        char *line = g_strstrip(lines[i]);
-        char *sp = strpbrk(line, " \t");
-        if (!sp) continue;
-        *sp = 0;
-        char *url = g_strstrip(sp + 1);
-        if (line[0] == '!') line++;
-        if (g_ascii_strcasecmp(line, tag) == 0 && g_str_has_prefix(url, "http") && strstr(url, "%s"))
-            found = g_strdup(url);
+        char *name = NULL, *url = bang_line(lines[i], &name);
+        if (url && g_ascii_strcasecmp(name, tag) == 0) found = g_strdup(url);
     }
     g_strfreev(lines);
     return found;

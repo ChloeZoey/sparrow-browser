@@ -23,13 +23,14 @@ the work folder it names. The tests print what happened rather than pass or fail
 `regression/reference-output.txt`, the last complete run printed in full, from before several
 later features (the `i2` section was added on 2026-12-03). Memory figures, process numbers and live web pages differ between runs.
 
-The `s` tests are about security and faults found in reviews; `s12` to `s16` cover disguised names,
+The `s` tests are about security and faults found in reviews; `s12` to `s18` cover disguised names,
 typed files, error kinds, uploads, what mpv is started with, block lists that were interrupted
 or cut short, a damaged cookie file, moving site data to another profile, being ended by
-the system, popups, and pages being printed.
+the system, popups, pages being printed, where windows open (also with large
+text), and the buttons of "How Sparrow is running".
 
 These scripts were recovered from the work logs after a restart deleted the originals.
-Newer features (bookmarks window, data export and import, graphics settings, the built-in
+Newer features (most of the bookmarks window, data export and import, graphics settings, the built-in
 test's window) have no test here.
 
 **Differences from the reference that are expected** (checked 2026-12-03, same on Debian 12):

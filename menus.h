@@ -242,7 +242,7 @@ static gboolean on_context_menu(WebKitWebView *v, WebKitContextMenu *menu, GdkEv
             page_item(menu, -1, "Copy page address", act_copy_link, t->uri);
         }
         page_item(menu, -1, "Find in page", act_find, "");
-        page_item(menu, -1, "Print / save as PDF...", act_print, "");
+        page_item(menu, -1, "Print or save as PDF...", act_print, "");
     }
     tidy_separators(menu);
     return FALSE;               /* show it */

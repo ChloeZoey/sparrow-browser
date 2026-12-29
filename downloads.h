@@ -273,7 +273,8 @@ static void dm_describe(Dl *d) {
         ? "This kind of file can run programs, so Sparrow does not open it for you."
         : "Open the file with the program your computer uses for it");
     gtk_widget_set_visible(d->folder, d->state != DL_ACTIVE);
-    gtk_widget_set_visible(d->retry, d->state == DL_FAILED || d->state == DL_CANCELLED);
+    gtk_widget_set_visible(d->retry, (d->state == DL_FAILED || d->state == DL_CANCELLED) &&
+                                     is_web(d->url));       /* a page's own blob: cannot be asked again */
     gtk_widget_set_visible(d->remove, !active);
     gtk_widget_queue_draw(d->art);
     if (active) {

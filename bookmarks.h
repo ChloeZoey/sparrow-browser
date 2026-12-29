@@ -595,7 +595,7 @@ static GHashTable *bm_addresses(GPtrArray *a) {
     return have;
 }
 
-/* Reads the same format; only web addresses, none twice. Returns how many were added. */
+/* Reads the same format; only web addresses and local files, none twice. Returns how many were added. */
 static int bm_import_text(const char *text, GPtrArray *a) {
     GRegex *re = g_regex_new("<h3[^>]*>(.*?)</h3>|<a\\s[^<>]*?href=\"([^\"]*)\"([^>]*)>(.*?)</a>|(</dl>)",
                              G_REGEX_CASELESS | G_REGEX_DOTALL, 0, NULL);
@@ -615,7 +615,8 @@ static int bm_import_text(const char *text, GPtrArray *a) {
             if (stack->len) g_ptr_array_remove_index(stack, stack->len - 1);
         } else if (href) {
             char *uri = bm_unescape(href), *name = bm_unescape(title ? title : "");
-            if ((g_str_has_prefix(uri, "http://") || g_str_has_prefix(uri, "https://")) &&
+            if ((g_str_has_prefix(uri, "http://") || g_str_has_prefix(uri, "https://") ||
+                 g_str_has_prefix(uri, "file:///")) &&
                 strlen(uri) < 4000 && g_hash_table_add(have, g_strdup(uri))) {
                 bm_add(a, uri, name, stack->len ? stack->pdata[stack->len - 1] : "",
                        more && strstr(more, "SPARROW_FAVORITE=\"1\"") != NULL);

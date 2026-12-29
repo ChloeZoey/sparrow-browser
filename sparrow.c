@@ -270,9 +270,25 @@ static void fit_window(GtkWindow *w, int width, int height) {
     GdkRectangle a;
     screen_area(&a);
     gtk_window_set_default_size(w, MIN(width, a.width), MIN(height, MAX(a.height - 10, 200)));
+    /* simple window managers put a window anywhere, partly off the screen too */
+    if (GTK_WIDGET(w) != B.win) gtk_window_set_position(w, GTK_WIN_POS_CENTER_ON_PARENT);
 }
 
-/* For the phone layout: make a window's contents fit a narrow screen, innermost first.
+static GtkWidget *settings_window;      /* closed before showing another screen */
+
+/* The window a question belongs to: the one in use, so that closing the question goes back
+ * there. Just after a file dialog none is in use yet. */
+static GtkWindow *front_window(void) {
+    GtkWidget *w = settings_window ? settings_window : B.win;
+    GList *all = gtk_window_list_toplevels();
+    for (GList *l = all; l; l = l->next)
+        if (gtk_window_is_active(l->data) && gtk_window_get_window_type(l->data) == GTK_WINDOW_TOPLEVEL &&
+            !gtk_widget_in_destruction(l->data)) w = l->data;
+    g_list_free(all);
+    return w ? GTK_WINDOW(w) : NULL;
+}
+
+/* For the phone layout, and for large text: make a window's contents fit a narrow screen, innermost first.
  * Long labels wrap; a row of widgets that is still too wide is stacked; a grid that is still
  * too wide becomes one column. Windows look as before on wider screens, where it does
  * nothing. Call it before the window is shown (see fit_to_screen). */
@@ -338,12 +354,13 @@ static void narrow_fit(GtkWidget *w, int limit) {
 }
 
 static void fit_to_screen(GtkWidget *w) {
-    if (!C.on) return;
     /* hidden widgets measure 0: the contents are shown first (not yet the window) */
     gtk_widget_show_all(GTK_IS_WINDOW(w) ? gtk_bin_get_child(GTK_BIN(w)) : w);
     GdkRectangle a;
     screen_area(&a);
-    narrow_fit(w, a.width - 40);        /* borders and a scroll bar */
+    int wide = 0;                       /* large text needs this on other screens as well */
+    gtk_widget_get_preferred_width(w, &wide, NULL);
+    if (C.on || wide > a.width) narrow_fit(w, a.width - 40);        /* borders and a scroll bar */
     /* wrapped, a window may be taller than the screen: then it scrolls (dialogs scroll
      * inside already) */
     GtkWidget *child = GTK_IS_WINDOW(w) && !GTK_IS_DIALOG(w) ? gtk_bin_get_child(GTK_BIN(w)) : NULL;
@@ -362,7 +379,17 @@ static void fit_to_screen(GtkWidget *w) {
         g_object_unref(child);
         gtk_container_add(GTK_CONTAINER(w), sc);
         gtk_widget_show(sc);
+        int dw = -1;                        /* as much of it as the screen holds */
+        gtk_window_get_default_size(GTK_WINDOW(w), &dw, NULL);
+        gtk_window_set_default_size(GTK_WINDOW(w), dw, MAX(a.height - 100, 200));
     }
+}
+
+/* Escape closes a window that has nothing running: its start button can be pressed. */
+static gboolean on_escape_closes(GtkWidget *w, GdkEventKey *e, gpointer start) {
+    if (e->keyval != GDK_KEY_Escape || !gtk_widget_get_sensitive(start)) return FALSE;
+    gtk_widget_destroy(w);
+    return TRUE;
 }
 
 /* SPARROW_TIMING=1 prints how long start-up steps took, in ms since main() began. */
@@ -977,7 +1004,7 @@ static void bench_page(GString *s);
 /* sparrow:about: what Sparrow is, what it runs on (worth copying into a problem report),
  * where it keeps its data, and whose work it uses. */
 #ifndef SPARROW_VERSION
-#define SPARROW_VERSION "0.1.3"
+#define SPARROW_VERSION "0.1.4"
 #endif
 
 static void about_row(GString *s, const char *name, const char *value) {
@@ -4590,7 +4617,7 @@ static void play_in_mpv(void) {
 }
 
 static void clear_data(void) {
-    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(B.win), GTK_DIALOG_MODAL,
+    GtkWidget *d = gtk_message_dialog_new(front_window(), GTK_DIALOG_MODAL,
         GTK_MESSAGE_QUESTION, GTK_BUTTONS_OK_CANCEL,
         "Delete cookies, cache and site data? You will be logged out everywhere.");
     if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_OK) {
@@ -5166,17 +5193,20 @@ static char *fingerprint(GTlsCertificate *cert) {
 /* What the user is told about how the page reached them. */
 /* An icon by name, trying each of "a|b|c"; an empty space if the theme has none, so that
  * the rows stay in line. */
-static GtkWidget *row_icon(const char *names) {
-    char **try = g_strsplit(names, "|", -1);
-    GtkWidget *img = NULL;
-    for (int i = 0; !img && try[i]; i++) {
-        char *full = g_strconcat(try[i], "-symbolic", NULL);
-        if (gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), full))
-            img = icon_image(full);
-        g_free(full);
+static char *icon_of(const char *names) {
+    char **try = g_strsplit(names, "|", -1), *found = NULL;
+    for (int i = 0; !found && try[i]; i++) {
+        found = g_strconcat(try[i], "-symbolic", NULL);
+        if (!gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), found)) g_clear_pointer(&found, g_free);
     }
     g_strfreev(try);
-    if (!img) img = gtk_image_new();
+    return found;
+}
+
+static GtkWidget *row_icon(const char *names) {
+    char *name = icon_of(names);
+    GtkWidget *img = name ? icon_image(name) : gtk_image_new();
+    g_free(name);
     gtk_widget_set_size_request(img, 16, 16);
     gtk_widget_set_valign(img, GTK_ALIGN_CENTER);
     return img;
@@ -5719,7 +5749,26 @@ static void on_light_choice(GtkComboBox *c, gpointer d) {
     S.changed = TRUE;
 }
 
-static void on_bangs_edited(GtkTextBuffer *buf, gpointer d) {
+/* The first of the user's shortcuts that cannot work, if any. */
+static void bangs_check(GtkWidget *hint) {
+    char **own = g_key_file_get_string_list(B.cfg, "browser", "bangs-custom", NULL, NULL), *bad = NULL;
+    for (int i = 0; own && own[i] && !bad; i++) {
+        char *line = g_strdup(own[i]), *tag = NULL;
+        if (!bang_line(line, &tag)) {
+            char *start = g_utf8_substring(own[i], 0, MIN(60, g_utf8_strlen(own[i], -1)));
+            bad = g_strdup_printf("Does not work yet: \"%s\". It needs a short name, a space, "
+                "and an address that starts with http and has %%s in it.", start);
+            g_free(start);
+        }
+        g_free(line);
+    }
+    gtk_label_set_text(GTK_LABEL(hint), bad ? bad : "");
+    gtk_widget_set_visible(hint, bad != NULL);
+    g_free(bad);
+    g_strfreev(own);
+}
+
+static void on_bangs_edited(GtkTextBuffer *buf, gpointer hint) {
     GtkTextIter a, z;
     gtk_text_buffer_get_bounds(buf, &a, &z);
     char *text = gtk_text_buffer_get_text(buf, &a, &z, FALSE);
@@ -5734,6 +5783,7 @@ static void on_bangs_edited(GtkTextBuffer *buf, gpointer d) {
                                    (const char *const *)keep->pdata, keep->len);
     else g_key_file_remove_key(B.cfg, "browser", "bangs-custom", NULL);
     save_config();
+    bangs_check(hint);
     g_ptr_array_free(keep, TRUE);
     g_strfreev(lines);
     g_free(text);
@@ -5753,6 +5803,7 @@ static void bangs_section(GtkWidget *box) {
     gtk_widget_set_halign(list, GTK_ALIGN_START);
     g_signal_connect(list, "clicked", G_CALLBACK(on_bangs_list), NULL);
     add(box, list);
+    index_add(list, "Show all shortcuts", "bang bangs list");
     add(box, note("Your own, one per line: a short name, a space, then the address with %s "
                   "where the search words go. For example:  !arch https://wiki.archlinux.org/"
                   "index.php?search=%s. Yours win over the built-in ones."));
@@ -5764,11 +5815,15 @@ static void bangs_section(GtkWidget *box) {
     gtk_text_buffer_set_text(buf, joined, -1);
     g_free(joined);
     g_strfreev(own);
-    g_signal_connect(buf, "changed", G_CALLBACK(on_bangs_edited), NULL);
+    GtkWidget *hint = note("");
+    gtk_widget_set_no_show_all(hint, TRUE);
+    bangs_check(hint);
+    g_signal_connect(buf, "changed", G_CALLBACK(on_bangs_edited), hint);
     GtkWidget *frame = gtk_frame_new(NULL);
     gtk_widget_set_size_request(frame, -1, 70);
     gtk_container_add(GTK_CONTAINER(frame), view);
     add(box, frame);
+    add(box, hint);
 }
 
 static void light_section(GtkWidget *box) {
@@ -5816,7 +5871,6 @@ static void settings_closed(Tab *t) {
 
 static void keep_wheel_for_page(GtkWidget *w, gpointer d);
 static GtkWidget *site_window;          /* the site settings window, while open */
-static GtkWidget *settings_window;      /* closed before showing another screen */
 
 static void site_done(GtkDialog *d, int response, gpointer unused) {
     Tab *t = site_tab;                  /* not always the one shown now */
@@ -5996,7 +6050,7 @@ static void restart_sparrow(int how) {
 }
 
 static gboolean confirm(const char *title, const char *detail, const char *yes) {
-    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(B.win), GTK_DIALOG_MODAL |
+    GtkWidget *d = gtk_message_dialog_new(front_window(), GTK_DIALOG_MODAL |
         GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE, "%s", title);
     g_object_ref(d);            /* the window, and this with it, may go while asking */
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", detail);
@@ -7026,7 +7080,10 @@ static void settings_style(void) {
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_data(css,
         ".sw-found { background-color: alpha(@theme_selected_bg_color, 0.25); border-radius: 4px; }\n"
-        ".sw-pages row { padding: 7px 10px; }\n", -1, NULL);
+        ".sw-pages row { padding: 7px 10px; }\n"
+        ".sw-card { background-color: alpha(@theme_fg_color, 0.06); border-radius: 8px; padding: 12px; }\n"
+        ".sw-cards flowboxchild { padding: 0; }\n",
+        -1, NULL);
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
@@ -7098,7 +7155,6 @@ static void show_settings(int page) {
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 
     GtkWidget *side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    if (!narrow) gtk_widget_set_size_request(side, 190, -1);
     SW.search = gtk_search_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(SW.search), "Find a setting");
     gtk_widget_set_tooltip_text(SW.search, "Type a word, such as dark, pictures, cookies or memory "
@@ -7187,6 +7243,18 @@ static void show_settings(int page) {
     g_signal_connect(SW.sidebar, "row-selected", G_CALLBACK(on_settings_page), NULL);
     g_signal_connect(SW.sidebar, "row-activated", G_CALLBACK(on_settings_page), GINT_TO_POINTER(1));
     keep_wheel_for_page(outer, NULL);
+    if (!narrow) {      /* with large text: pages that fit beside the list, and room for its names */
+        GdkRectangle a;
+        int names = 0, pages = 0;
+        screen_area(&a);
+        gtk_widget_show_all(outer);
+        gtk_widget_get_preferred_width(SW.stack, &pages, NULL);
+        gtk_widget_get_preferred_width(SW.sidebar, NULL, &names);
+        int room = a.width - 20 - CLAMP(names + 6, 190, MAX(a.width / 3, 190));
+        if (pages > room) narrow_fit(SW.stack, room);
+        gtk_widget_get_preferred_width(SW.stack, &pages, NULL);
+        gtk_widget_set_size_request(side, CLAMP(names + 6, 190, MAX(a.width - pages - 20, 190)), -1);
+    }
     fit_to_screen(outer);
     gtk_widget_show_all(d);
     gtk_list_box_select_row(GTK_LIST_BOX(SW.sidebar),
@@ -8020,6 +8088,7 @@ static void build_window(void) {
     gtk_notebook_set_action_widget(GTK_NOTEBOOK(B.book), plus, GTK_PACK_END);
 
     B.findbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_widget_set_margin_start(B.findbar, 6);
     B.findentry = gtk_search_entry_new();
     gtk_entry_set_width_chars(GTK_ENTRY(B.findentry), 5);           /* a phone's width is enough for */
     gtk_entry_set_max_width_chars(GTK_ENTRY(B.findentry), 20);      /* it with the number of matches */
@@ -8040,6 +8109,8 @@ static void build_window(void) {
     B.status = gtk_label_new(NULL);
     gtk_label_set_ellipsize(GTK_LABEL(B.status), PANGO_ELLIPSIZE_MIDDLE);
     gtk_label_set_xalign(GTK_LABEL(B.status), 0);
+    gtk_widget_set_margin_start(B.status, 6);
+    gtk_widget_set_margin_end(B.status, 6);
 
     gtk_box_pack_start(GTK_BOX(root), bar, FALSE, FALSE, 0);
     build_notices();

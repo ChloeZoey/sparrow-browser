@@ -172,17 +172,18 @@ static const char *gpu_device_in_use(void) {
 }
 
 /* One line for the performance window. */
-static char *graphics_line(void) {
-    const char *threads = B.threads ? "extra painting and script threads on"
-                                    : "standard threads";
-    if (!B.gpu)
-        return g_strdup_printf("Graphics card: off, the processor draws pages. Threads: %s.", threads);
+static const char *graphics_state(char **more) {
+    const char *threads = B.threads ? "Extra painting and script threads are on."
+                                    : "Standard threads.";
+    if (!B.gpu) {
+        *more = g_strdup_printf("The processor draws the pages. %s", threads);
+        return "Off";
+    }
     const char *dev = gpu_device_in_use();
     const char *copy = g_strcmp0(g_getenv("WEBKIT_DMABUF_RENDERER_FORCE_SHM"), "1") == 0
         ? " Finished frames are copied through memory." : "";
-    return dev ? g_strdup_printf("Graphics card: in use (a page process has %s open).%s Threads: %s.",
-                                 dev, copy, threads)
-               : g_strdup_printf("Graphics card: switched on, but no page process has a graphics "
-                                 "device open, so drawing is probably still in software. Threads: %s.",
-                                 threads);
+    *more = dev ? g_strdup_printf("A page process has %s open.%s %s", dev, copy, threads)
+                : g_strdup_printf("No page process has a graphics device open, so drawing is probably "
+                                  "still in software. %s", threads);
+    return dev ? "In use" : "On, but not used";
 }

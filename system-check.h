@@ -296,7 +296,7 @@ static GPtrArray *system_checks(const char *datadir) {
     if (mpv && helper)
         add_check(a, LIGHT_GOOD, "Video playback", NULL, "mpv and the video helper are installed.");
     else {
-        char *command = mpv ? NULL : pkg_command("mpv");
+        char *command = mpv || pkg_family() == PKG_UNKNOWN ? NULL : pkg_command("mpv");
         add_check(a, LIGHT_FAIR, "Video playback", command,
             "%s Settings, Video can install the missing part.",
             mpv ? "The video helper is missing." : "mpv is missing.");

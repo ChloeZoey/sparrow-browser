@@ -45,7 +45,7 @@ Type `!w linux` (or `linux !w`) in the address bar to search Wikipedia directly,
 `!gh`, `!so`, `!man`, `!deb`, `!a` and about 120 others (130 in all), as in DuckDuckGo; a bang alone
 (`!gh`) opens the site. The list is built into Sparrow, so nothing is looked up online and
 it works offline. `!bangs` opens the full list. Your own go in Settings, General (one per
-line: `!name https://example.org/search?q=%s`) and win over the built-in ones. Unknown
+line: `!name https://example.org/search?q=%s`) and win over the built-in ones; Settings says so when a line cannot work. Unknown
 bangs are searched for as typed, and the whole feature can be switched off. The list includes
 the small-web search engines (Wiby, FrogFind, Marginalia, Teclis, Search My Site, Mwmbl).
 
