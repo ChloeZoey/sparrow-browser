@@ -41,39 +41,39 @@ install: all install-files
 
 # only copies what is there: the testers' package installs a program already compiled
 install-files:
-	install -Dm644 ext/sparrow-images.so $(DESTDIR)$(PREFIX)/lib/sparrow/sparrow-images.so
-	install -Dm755 sparrow $(DESTDIR)$(PREFIX)/bin/sparrow-bin
+	install -Dm644 ext/sparrow-images.so "$(DESTDIR)$(PREFIX)"/lib/sparrow/sparrow-images.so
+	install -Dm755 sparrow "$(DESTDIR)$(PREFIX)"/bin/sparrow-bin
 	# the launcher checks for the libraries the program cannot start without
 	sed 's|@BIN@|$(PREFIX)/bin/sparrow-bin|' tools/sparrow-launcher.sh > sparrow-launcher
-	install -Dm755 sparrow-launcher $(DESTDIR)$(PREFIX)/bin/sparrow
+	install -Dm755 sparrow-launcher "$(DESTDIR)$(PREFIX)"/bin/sparrow
 	rm -f sparrow-launcher
 	if [ -f filters/ads-0.json ]; then \
-		install -Dm644 -t $(DESTDIR)$(PREFIX)/share/sparrow/filters filters/*.json; fi
+		install -Dm644 -t "$(DESTDIR)$(PREFIX)"/share/sparrow/filters filters/*.json; fi
 	if [ -f filters/clean.rules ]; then \
-		install -Dm644 -t $(DESTDIR)$(PREFIX)/share/sparrow/filters filters/clean.rules; fi
-	install -Dm644 tools/make-filters.py $(DESTDIR)$(PREFIX)/share/sparrow/make-filters.py
-	install -Dm644 tools/get-ytdlp.py $(DESTDIR)$(PREFIX)/share/sparrow/get-ytdlp.py
-	install -Dm644 tools/userdata.py $(DESTDIR)$(PREFIX)/share/sparrow/userdata.py
-	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/sparrow/light light/*
+		install -Dm644 -t "$(DESTDIR)$(PREFIX)"/share/sparrow/filters filters/clean.rules; fi
+	install -Dm644 tools/make-filters.py "$(DESTDIR)$(PREFIX)"/share/sparrow/make-filters.py
+	install -Dm644 tools/get-ytdlp.py "$(DESTDIR)$(PREFIX)"/share/sparrow/get-ytdlp.py
+	install -Dm644 tools/userdata.py "$(DESTDIR)$(PREFIX)"/share/sparrow/userdata.py
+	install -Dm644 -t "$(DESTDIR)$(PREFIX)"/share/sparrow/light light/*
 	# named after the application ID, which Wayland shells (Phosh, Plasma) match it by
-	install -Dm644 sparrow.desktop $(DESTDIR)$(PREFIX)/share/applications/io.github.ChloeZoey.SparrowBrowser.desktop
+	install -Dm644 sparrow.desktop "$(DESTDIR)$(PREFIX)"/share/applications/io.github.ChloeZoey.SparrowBrowser.desktop
 	# the earlier names
-	rm -f $(DESTDIR)$(PREFIX)/share/applications/sparrow.desktop \
-		$(DESTDIR)$(PREFIX)/share/applications/org.sparrow.Browser.desktop \
-		$(DESTDIR)$(PREFIX)/share/icons/hicolor/*/apps/org.sparrow.Browser.*
+	rm -f "$(DESTDIR)$(PREFIX)"/share/applications/sparrow.desktop \
+		"$(DESTDIR)$(PREFIX)"/share/applications/org.sparrow.Browser.desktop \
+		"$(DESTDIR)$(PREFIX)"/share/icons/hicolor/*/apps/org.sparrow.Browser.*
 	for f in icons/hicolor/*/apps/io.github.ChloeZoey.SparrowBrowser.*; do \
-		install -Dm644 $$f $(DESTDIR)$(PREFIX)/share/$$f; done
-	-test -n "$(DESTDIR)" || gtk-update-icon-cache -q -t -f $(PREFIX)/share/icons/hicolor
+		install -Dm644 $$f "$(DESTDIR)$(PREFIX)"/share/$$f; done
+	-test -n "$(DESTDIR)" || gtk-update-icon-cache -q -t -f "$(PREFIX)"/share/icons/hicolor
 
 uninstall:
-	rm -rf $(DESTDIR)$(PREFIX)/bin/sparrow $(DESTDIR)$(PREFIX)/bin/sparrow-bin \
-		$(DESTDIR)$(PREFIX)/share/sparrow \
-		$(DESTDIR)$(PREFIX)/share/applications/sparrow.desktop \
-		$(DESTDIR)$(PREFIX)/share/applications/org.sparrow.Browser.desktop \
-		$(DESTDIR)$(PREFIX)/share/applications/io.github.ChloeZoey.SparrowBrowser.desktop \
-		$(DESTDIR)$(PREFIX)/lib/sparrow \
-		$(DESTDIR)$(PREFIX)/share/icons/hicolor/*/apps/org.sparrow.Browser.* \
-		$(DESTDIR)$(PREFIX)/share/icons/hicolor/*/apps/io.github.ChloeZoey.SparrowBrowser.*
+	rm -rf "$(DESTDIR)$(PREFIX)"/bin/sparrow "$(DESTDIR)$(PREFIX)"/bin/sparrow-bin \
+		"$(DESTDIR)$(PREFIX)"/share/sparrow \
+		"$(DESTDIR)$(PREFIX)"/share/applications/sparrow.desktop \
+		"$(DESTDIR)$(PREFIX)"/share/applications/org.sparrow.Browser.desktop \
+		"$(DESTDIR)$(PREFIX)"/share/applications/io.github.ChloeZoey.SparrowBrowser.desktop \
+		"$(DESTDIR)$(PREFIX)"/lib/sparrow \
+		"$(DESTDIR)$(PREFIX)"/share/icons/hicolor/*/apps/org.sparrow.Browser.* \
+		"$(DESTDIR)$(PREFIX)"/share/icons/hicolor/*/apps/io.github.ChloeZoey.SparrowBrowser.*
 
 clean:
 	rm -rf sparrow images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h ext

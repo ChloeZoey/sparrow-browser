@@ -35,10 +35,16 @@ static void bm_add(GPtrArray *a, const char *uri, const char *title, const char 
     g_ptr_array_add(a, b);
 }
 
+static gboolean bm_unreadable;          /* there is a file, but the last look could not read it */
+
 static GPtrArray *bm_load(void) {
     GPtrArray *a = g_ptr_array_new_with_free_func(bm_free);
     char *p = bookmarks_path(), *s = NULL;
-    if (g_file_get_contents(p, &s, NULL, NULL)) {
+    GError *e = NULL;
+    gboolean got = g_file_get_contents(p, &s, NULL, &e);
+    bm_unreadable = !got && !g_error_matches(e, G_FILE_ERROR, G_FILE_ERROR_NOENT);
+    g_clear_error(&e);
+    if (got) {
         char **lines = g_strsplit(s, "\n", -1);
         for (int i = 0; lines[i]; i++) {
             if (!g_utf8_validate(lines[i], -1, NULL)) continue;
@@ -56,6 +62,10 @@ static GPtrArray *bm_load(void) {
 }
 
 static gboolean bm_save(GPtrArray *a) {
+    if (bm_unreadable) {                /* saving would replace them all with this one */
+        status("Your bookmarks file cannot be read, so nothing was changed.", 8);
+        return FALSE;
+    }
     GString *s = g_string_new(NULL);
     for (guint i = 0; i < a->len; i++) {
         Bm *b = a->pdata[i];
@@ -203,7 +213,7 @@ static void bookmark_current(void) {
     g_free(Pop.uri);
     Pop.uri = g_strdup(b->uri);
     Pop.removed = FALSE;
-    Pop.pop = gtk_popover_new(B.star);
+    Pop.pop = gtk_popover_new(C.on ? B.url : B.star);       /* a phone has no star button */
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
@@ -213,9 +223,10 @@ static void bookmark_current(void) {
     gtk_label_set_xalign(GTK_LABEL(l2), 0);
     Pop.name = gtk_entry_new();
     gtk_entry_set_text(GTK_ENTRY(Pop.name), b->title);
-    gtk_entry_set_width_chars(GTK_ENTRY(Pop.name), 30);
+    gtk_entry_set_width_chars(GTK_ENTRY(Pop.name), C.on ? 16 : 30);
     g_signal_connect(Pop.name, "activate", G_CALLBACK(bm_popover_done), NULL);
     Pop.folder = folder_combo(a, b->folder);
+    if (C.on) gtk_entry_set_width_chars(GTK_ENTRY(gtk_bin_get_child(GTK_BIN(Pop.folder))), 12);
     Pop.fav = gtk_check_button_new_with_label("Favorite: show on the start page");
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(Pop.fav), b->fav);
     GtkWidget *remove = gtk_button_new_with_label("Remove bookmark");
@@ -421,6 +432,14 @@ static void bm_edit(GtkButton *button, gpointer d) {
         a = bm_load();
         i = bm_index(a, uri);
         char *to = bm_clean(gtk_entry_get_text(GTK_ENTRY(address)));
+        if (*to && !strstr(to, "://") && !allowed_scheme(to)) {
+            char *whole = resolve_input(to);        /* "example.org": the start page links to it */
+            if (is_web(whole) && g_str_equal(strstr(whole, "://") + 3, to)) {
+                g_free(to);
+                to = g_strdup(whole);
+            }
+            g_free(whole);
+        }
         if (i >= 0 && *to) {
             int other = bm_index(a, to);
             if (other >= 0 && other != i) {
@@ -527,7 +546,7 @@ static char *bm_unescape(const char *s) {
 
 /* Reads the same format; only web addresses, none twice. Returns how many were added. */
 static int bm_import_text(const char *text, GPtrArray *a) {
-    GRegex *re = g_regex_new("<h3[^>]*>(.*?)</h3>|<a\\s[^>]*?href=\"([^\"]*)\"[^>]*>(.*?)</a>|(</dl>)",
+    GRegex *re = g_regex_new("<h3[^>]*>(.*?)</h3>|<a\\s[^<>]*?href=\"([^\"]*)\"[^>]*>(.*?)</a>|(</dl>)",
                              G_REGEX_CASELESS | G_REGEX_DOTALL, 0, NULL);
     GMatchInfo *m = NULL;
     GPtrArray *stack = g_ptr_array_new_with_free_func(g_free);
@@ -535,8 +554,11 @@ static int bm_import_text(const char *text, GPtrArray *a) {
     for (g_regex_match(re, text, 0, &m); g_match_info_matches(m) && a->len < 5000; g_match_info_next(m, NULL)) {
         char *folder = g_match_info_fetch(m, 1), *href = g_match_info_fetch(m, 2),
              *title = g_match_info_fetch(m, 3), *end = g_match_info_fetch(m, 4);
-        if (folder && *folder) {
-            g_ptr_array_add(stack, bm_unescape(folder));
+        int heading = -1;               /* a folder without a name still has an end */
+        g_match_info_fetch_pos(m, 1, &heading, NULL);
+        if (heading >= 0) {
+            g_ptr_array_add(stack, *folder ? bm_unescape(folder)
+                            : g_strdup(stack->len ? stack->pdata[stack->len - 1] : ""));
         } else if (end && *end) {
             if (stack->len) g_ptr_array_remove_index(stack, stack->len - 1);
         } else if (href) {

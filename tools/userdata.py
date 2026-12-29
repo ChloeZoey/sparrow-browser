@@ -26,6 +26,7 @@ LAYOUT = {
     "cookies": ("cookies", [("data", "cookies.sqlite", "cookies.sqlite")]),
     "sitedata": ("site-data", [("data", "storage", "storage")]),
 }
+FOLDERS = ("custom", "storage")  # the rest are single files
 LIMIT = 2 * 1024 ** 3          # no export is read beyond this
 
 
@@ -66,7 +67,10 @@ def copy_tree(src, dst):
     n = 0
     if os.path.isdir(src):
         for name in os.listdir(src):
-            n += copy_tree(os.path.join(src, name), os.path.join(dst, name))
+            try:
+                n += copy_tree(os.path.join(src, name), os.path.join(dst, name))
+            except FileNotFoundError:      # an open page may delete its files meanwhile
+                pass
     return n
 
 
@@ -96,7 +100,11 @@ def bookmarks_html(tsv, out):
 def export(confdir, datadir, dest, form, parts):
     where = {"conf": confdir, "data": datadir}
     stamp = datetime.date.today().isoformat()
-    with tempfile.TemporaryDirectory() as tmp:
+    for left in os.listdir(datadir) if os.path.isdir(datadir) else []:
+        if left.startswith("export-"):     # one that was killed: it holds cookies
+            shutil.rmtree(os.path.join(datadir, left), ignore_errors=True)
+    # not in /tmp, which may be held in memory: what sites stored can be large
+    with tempfile.TemporaryDirectory(prefix="export-", dir=datadir) as tmp:
         done = []
         for part in parts:
             folder, files = LAYOUT[part]
@@ -117,12 +125,16 @@ def export(confdir, datadir, dest, form, parts):
         if form == "zip":
             part_file = dest + ".part"
             fd = os.open(part_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "wb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as z:
-                for root, _, names in os.walk(tmp):
-                    for name in names:
-                        p = os.path.join(root, name)
-                        z.write(p, os.path.relpath(p, tmp))
-            os.replace(part_file, dest)
+            try:
+                with os.fdopen(fd, "wb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as z:
+                    for root, _, names in os.walk(tmp):
+                        for name in names:
+                            p = os.path.join(root, name)
+                            z.write(p, os.path.relpath(p, tmp))
+                os.replace(part_file, dest)
+            except BaseException:          # a full disk: leave no half export behind
+                os.unlink(part_file)
+                raise
             print(dest)
         else:
             base = os.path.join(dest, "sparrow-data-" + stamp)
@@ -164,6 +176,9 @@ class Export:
         with open(p, "rb") as f:
             return f.read(LIMIT)
 
+    def open(self, name):
+        return self.zip.open(name) if self.zip else open(os.path.join(self.root, name), "rb")
+
     def names(self, prefix):
         """Files under a subfolder; anything that could step outside it is skipped."""
         if self.zip:
@@ -201,12 +216,12 @@ def stage(path, confdir, datadir, parts):
         for kind, name, as_name in files:
             top = "%s/%s" % (folder, as_name)
             for member in inside:
-                if member != top and not member.startswith(top + "/"):
+                if member != top and not (member.startswith(top + "/") and as_name in FOLDERS):
                     continue
                 target = os.path.join(out[kind], name + member[len(top):])
                 os.makedirs(os.path.dirname(target), exist_ok=True)
-                with open(target, "wb") as f:
-                    f.write(x.read(member))
+                with x.open(member) as src, open(target, "wb") as f:
+                    shutil.copyfileobj(src, f, 1 << 18)
                 os.chmod(target, 0o600)
                 count += 1
     if not count:

@@ -91,6 +91,11 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, const char 
         (e->domain == WEBKIT_POLICY_ERROR && e->code != WEBKIT_POLICY_ERROR_CANNOT_USE_RESTRICTED_PORT) ||
         e->domain == WEBKIT_PLUGIN_ERROR)
         return FALSE;
+    /* The connection was cut after the page began to show: what came is worth reading. */
+    if (ev == WEBKIT_LOAD_COMMITTED) {
+        status("The connection was cut before all of this page arrived. Reload to try again.", 15);
+        return TRUE;
+    }
     int kind = ERR_OTHER;
     const char *m = e->message ? e->message : "";
     if (e->domain == WEBKIT_POLICY_ERROR) kind = ERR_PORT;

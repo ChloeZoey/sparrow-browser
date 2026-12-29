@@ -9,6 +9,9 @@
   const SKIP = 'a[href],area,button,input,textarea,select,[contenteditable],video,audio,' +
                'iframe,embed,object,summary,label,[role=button],[role=link]';
 
+  // the whole path: a link may be inside a web component, or around one
+  const skips = e => e.composedPath().some(n => n.matches && n.matches(SKIP));
+
   function scrollableParent(el) {
     for (; el && el !== document.documentElement && el !== document.body; el = el.parentElement) {
       const s = getComputedStyle(el);
@@ -59,12 +62,12 @@
   addEventListener('mousedown', e => {
     if (on) { stop(); e.preventDefault(); e.stopPropagation(); return; }
     if (e.button !== 1 || !e.isTrusted) return;
-    if (e.target.closest && e.target.closest(SKIP)) return;
+    if (skips(e)) return;
     e.preventDefault();
     e.stopPropagation();
     start(e);
   }, true);
-  addEventListener('auxclick', e => { if (on || e.button === 1) { if (e.target.closest && !e.target.closest(SKIP)) e.preventDefault(); } }, true);
+  addEventListener('auxclick', e => { if (on || e.button === 1) { if (!skips(e)) e.preventDefault(); } }, true);
   addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; }, { capture: true, passive: true });
   addEventListener('keydown', stop, true);
   addEventListener('wheel', stop, { capture: true, passive: true });

@@ -49,6 +49,18 @@ GENERIC_HIDE = ["ins.adsbygoogle", "[id^=\"div-gpt-ad\"]", "[id^=\"google_ads_if
 HOST = re.compile(r"^[a-z0-9.-]+$")
 
 
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """A list must not be sent on to an address where it could be altered on the way."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise urllib.error.URLError("it leads to an address without encryption: " + newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+urllib.request.install_opener(urllib.request.build_opener(HttpsOnly))
+
+
 def regex(pat):
     """ABP pattern -> the regex subset WebKit accepts (no alternation, no {})."""
     if not pat.isascii() or (len(pat) > 1 and pat[0] == "/" and pat[-1] == "/"):
@@ -143,7 +155,7 @@ def network(line):
 
 def usable(sel):
     """Plain CSS only: no procedural or extension-specific selectors."""
-    return sel.isascii() and sel[0] not in "+^" and not re.search(
+    return sel.strip() and sel.isascii() and sel[0] not in "+^" and not re.search(
         r":(has|-abp|xpath|style|contains|matches|upward|remove)", sel)
 
 
@@ -215,17 +227,25 @@ def convert(lines, generic_too):
 
 
 def write(out, name, rules, allow):
+    fresh = []
+    try:
+        for i in range(0, len(rules), SHARD):
+            # ignore-previous-rules only works inside one list, so every shard
+            # carries all the exceptions.
+            fresh.append(os.path.join(out, "%s-%d.json" % (name, len(fresh))))
+            with open(fresh[-1] + ".tmp", "w") as f:
+                json.dump(rules[i:i + SHARD] + allow, f, separators=(",", ":"))
+    except BaseException:                   # a full disk: the old rules stay
+        for path in fresh:
+            if os.path.exists(path + ".tmp"):
+                os.remove(path + ".tmp")
+        raise
+    for path in fresh:
+        os.replace(path + ".tmp", path)
     for f in os.listdir(out):
-        if re.match(name + r"-\d+\.json$", f):
+        if re.match(name + r"-\d+\.json$", f) and os.path.join(out, f) not in fresh:
             os.remove(os.path.join(out, f))
-    n = 0
-    for i in range(0, len(rules), SHARD):
-        # ignore-previous-rules only works inside one list, so every shard
-        # carries all the exceptions.
-        with open(os.path.join(out, "%s-%d.json" % (name, n)), "w") as f:
-            json.dump(rules[i:i + SHARD] + allow, f, separators=(",", ":"))
-        n += 1
-    return n
+    return len(fresh)
 
 
 def fetch(url, limit=30 * 1024 * 1024):
@@ -299,6 +319,9 @@ def custom(out, ident, source):
     else:
         with open(os.path.expanduser(source), encoding="utf-8", errors="replace") as f:
             lines = f.read(30 * 1024 * 1024).splitlines()
+    first = next((l.strip().lower() for l in lines if l.strip()), "")
+    if first.startswith(("<!doctype", "<html", "<head", "<?xml")):
+        sys.exit("that is a web page, not a block list")
     hosts, rest = [], []
     for line in lines:
         line = line.strip()
@@ -307,7 +330,7 @@ def custom(out, ident, source):
             hosts.append(m[1].lower())
         elif re.match(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$", line, re.I):   # a bare host name
             hosts.append(line.lower())
-        elif line and not line.startswith(("# ", "#\t")) and line != "#":
+        elif line and not re.match(r"#+(\s|$)", line):       # "## Section" is a comment too
             rest.append(line)
     hosts = sorted({h for h in hosts if HOST.match(h)} - LOCAL)
     block, hide, allow, skipped = convert(rest + ["||%s^" % h for h in hosts], True)

@@ -52,7 +52,8 @@ Connection and cache. A choice made for one site wins over the default.
 
 **Pages cannot** save a file without asking (program-type files default to
 Cancel), open more than three windows at once, show more than three dialogs in
-quick succession, close a tab you opened, or resend a form without asking. If
+quick succession, close a tab you opened, or resend a form without asking. Closing a tab or
+quitting asks first if you typed into a page that warns about unsaved changes. If
 you cancel a download, that page may ask again only after you click in it.
 
 **When a page cannot be loaded** Sparrow says why in plain words (no such site,
@@ -61,6 +62,10 @@ and **Go back**. For a certificate that cannot be trusted there is no "continue
 anyway" button on purpose. Tabs get narrower as more are opened, and the zoom
 level is shown when it changes. The first click in the address bar selects it
 all.
+
+**The address bar** suggests bookmarks and pages from any part of the name's start: "exam" finds
+`https://www.example.org/`. Choosing a suggestion opens it. Words are searched for; `nas:8080`,
+`router/`, `[::1]:8080` and `name:password@host` are opened as addresses, never searched for.
 
 The settings window and the site settings window are ordinary windows, not blocking
 questions: the performance and download windows can be used and closed while they are open
@@ -112,7 +117,7 @@ the Sec-GPC signal and sets navigator.globalPrivacyControl. **Encrypted DNS**
 (Cloudflare, Quad9, Google or an address of your own) looks names up over HTTPS through
 a small helper program (Sparrow's own binary started with --doh-proxy) that listens on
 127.0.0.1 only, protected by a random password, and stops when Sparrow does. It needs a
-restart; if the provider cannot be reached, lookups fail rather than falling back to the
+restart; if the helper program is killed it is started again; if the provider cannot be reached, lookups fail rather than falling back to the
 system's DNS; if the helper cannot start, Sparrow says so and uses the system's DNS. Local
 addresses and the video streams mpv plays use the system's DNS.
 

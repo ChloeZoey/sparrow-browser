@@ -82,6 +82,12 @@ class H(http.server.BaseHTTPRequestHandler):
         elif p=='/links2': self.send('<title>links2</title><body style=margin:0><a href="http://localhost:8765/bad" style="display:block;height:200px;background:#ccc">to bad</a>')
         elif p=='/framer': self.send('<title>framer</title><p>page with a frame</p><iframe src="http://localhost:8765/bad"></iframe>')
         elif p=='/errlink': print('REQ', p, flush=True); self.send('<title>errlink</title><iframe src=/errframe></iframe>')
+        elif p.startswith('/tried'): print('REQ', p, flush=True); self.send('ok')
+        elif p=='/openwarn': self.send('''<title>openwarn</title><body style="height:600px" onclick="w=window.open('http://evil.test/x');setTimeout(()=>{try{for(const l of w.document.links)if(!/back$/.test(l.href))w.location=l.href;document.title='key read '+w.document.links.length}catch(e){document.title='refused'};new Image().src='/tried-'+document.title.replace(/ /g,'-')},3000)">click''')
+        elif p=='/getform': self.send('<title>getform</title><form action=/getform2><input name=ref value=ORDER-77></form><script>setTimeout(()=>document.forms[0].submit(),900)</script>')
+        elif p.startswith('/getform2'): self.send('<title>form got '+self.path.split('?')[-1]+'</title>')
+        elif p=='/cutdl':
+            self.send_response(200); self.send_header('Content-Type','application/octet-stream'); self.send_header('Content-Length','1000000'); self.end_headers(); self.wfile.write(b'x'*5000); self.close_connection=True
         elif p=='/errframe': self.send('<script>setTimeout(()=>location="sparrow-error:retry",800)</script>')
         elif p=='/evil': self.send('<title>evil</title><body style=margin:0><a href="sparrow-bench:no-jit" style="display:block;height:300px;background:#ccc">free prize</a><script>setTimeout(()=>location="sparrow-bench:system-allocator",800)</script>')
         elif p=='/form': self.send("<title>form</title><input autofocus type=password>")

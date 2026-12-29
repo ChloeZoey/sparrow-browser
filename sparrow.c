@@ -6,7 +6,12 @@
  */
 #include <webkit2/webkit2.h>
 #include <glib/gstdio.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+#include <errno.h>
 #include <math.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
@@ -182,6 +187,9 @@ static int site_images(const char *host);
 static void hide_hover(void);
 static void find_run(void);
 static void find_step(gboolean forward);
+static void switcher_hide(void);
+static gboolean switcher_shown(void);
+static gboolean switcher_refill_idle(gpointer d);
 static void on_counted(WebKitFindController *fc, guint n, Tab *t);
 static void on_not_found(WebKitFindController *fc, Tab *t);
 static void ask_play(const char *url);
@@ -207,6 +215,7 @@ static Tab *tab_new_from(Tab *from, const char *uri, gboolean focus);
 static WebKitWebContext *private_context(void);
 static void on_switch(GtkNotebook *nb, GtkWidget *page, guint n, gpointer d);
 static void update_ui(void);
+static void url_show(Tab *t);
 static void tab_icon(Tab *t);
 static void update_shield(Tab *t);
 static void show_settings(int page);
@@ -590,7 +599,7 @@ static Tab *current_tab(void) {
 /* A computer on the local network: routers and the like rarely have https. */
 static gboolean local_address(const char *s) {
     unsigned a, b;
-    if (g_str_has_prefix(s, "localhost") &&
+    if (g_ascii_strncasecmp(s, "localhost", 9) == 0 &&
         (!s[9] || s[9] == ':' || s[9] == '/')) return TRUE;
     char *host = g_strndup(s, strcspn(s, ":/"));
     gboolean numeric = *host && strspn(host, "0123456789.") == strlen(host);
@@ -825,6 +834,40 @@ static char *link_for(const char *uri, const char *from) {
     return now;
 }
 
+/* "https://example.org/my file.html": pasted with its spaces, still an address and nothing
+ * to tell a search engine. A space before the path means words. */
+static gboolean spaced_address(const char *s) {
+    size_t n = g_ascii_strncasecmp(s, "https://", 8) == 0 ? 8
+             : g_ascii_strncasecmp(s, "http://", 7) == 0 ? 7 : 0;
+    if (!n || !strchr(s, ' ')) return FALSE;
+    size_t host = strcspn(s + n, "/?# ");
+    return host && s[n + host] && s[n + host] != ' ';
+}
+
+/* What follows "name:password@", which must never go to a search engine; else s itself. */
+static const char *after_login(const char *s) {
+    size_t n = strcspn(s, "/?#");
+    const char *at = g_strrstr_len(s, n, "@"), *colon = memchr(s, ':', n);
+    return at && colon && colon > s && colon < at && at[1] ? at + 1 : s;
+}
+
+/* "nas:8080", "router/", "[::1]:8080": names and numbers of the local network. */
+static gboolean bare_host(const char *s) {
+    if (*s == '[') {
+        const char *end = strchr(s, ']');
+        char *ip = end ? g_strndup(s + 1, end - s - 1) : NULL;
+        gboolean yes = ip && g_hostname_is_ip_address(ip) && (!end[1] || strchr(":/?#", end[1]));
+        g_free(ip);
+        return yes;
+    }
+    size_t n = 0;
+    while (g_ascii_isalnum(s[n]) || s[n] == '-') n++;
+    if (!n || strspn(s, "0123456789") == n) return FALSE;      /* "12:30" is a time */
+    if (s[n] == '/') return !s[n + 1];
+    size_t digits = s[n] == ':' ? strspn(s + n + 1, "0123456789") : 0;
+    return digits && digits <= 5 && (!s[n + 1 + digits] || strchr("/?#", s[n + 1 + digits]));
+}
+
 static char *resolve_input(const char *in) {
     /* Browsers ignore tabs and line breaks inside addresses, so remove them
      * before looking at what kind of address this is. */
@@ -844,12 +887,18 @@ static char *resolve_input(const char *in) {
         out = g_strdup("sparrow:home");
     } else if ((strstr(s, "://") && !strchr(s, ' ')) || g_str_has_prefix(s, "about:") ||
                g_str_has_prefix(s, "sparrow:") || g_str_has_prefix(s, "data:") ||
-               g_str_has_prefix(s, "mailto:") || g_str_has_prefix(s, "file:")) {
+               g_str_has_prefix(s, "mailto:") || g_str_has_prefix(s, "tel:") ||
+               g_str_has_prefix(s, "file:")) {
         out = g_strdup(s);
-    } else if (!strchr(s, ' ') && local_address(s)) {
+    } else if (spaced_address(s)) {
+        char **parts = g_strsplit(s, " ", -1);
+        out = g_strjoinv("%20", parts);
+        g_strfreev(parts);
+    } else if (!strchr(s, ' ') && (local_address(after_login(s)) || bare_host(after_login(s)))) {
         out = g_strconcat("http://", s, NULL);
     } else if (!strchr(s, ' ') && strchr(s, '.') && s[0] != '.' && s[strlen(s) - 1] != '.' &&
-               (!strchr(s, '@') || (strchr(s, '/') && strchr(s, '/') < strchr(s, '@')))) {
+               (!strchr(s, '@') || (strchr(s, '/') && strchr(s, '/') < strchr(s, '@')) ||
+                after_login(s) != s)) {
         /* an e-mail address is searched for, not opened as user@host */
         out = g_strconcat("https://", s, NULL);
     } else {
@@ -883,7 +932,7 @@ static void bench_page(GString *s);
 /* sparrow:about: what Sparrow is, what it runs on (worth copying into a problem report),
  * where it keeps its data, and whose work it uses. */
 #ifndef SPARROW_VERSION
-#define SPARROW_VERSION "0.1.1"
+#define SPARROW_VERSION "0.1.2"
 #endif
 
 static void about_row(GString *s, const char *name, const char *value) {
@@ -1032,12 +1081,13 @@ static void on_internal_page(WebKitURISchemeRequest *req, gpointer d) {
     g_string_append(s, " Sparrow</h2>"
         "<p>Type an address or a search in the bar above.</p>"
         "<p><a href='sparrow:portal'>Light web portal</a> &ndash; fast sites, light versions of busy "
-        "sites, and lighter programs to use instead of web apps.</p><h3>Favorites</h3><ul>");
+        "sites, and lighter programs to use instead of web apps.</p>");
     if (asker && B.pctx && webkit_web_view_get_context(asker) == B.pctx)
         g_string_append(s, "<p style='border-left:4px solid #8e6cc4;padding:.2em .8em'><b>This is a "
             "private tab.</b> Sparrow keeps no cookies, cache, history or tabs from it: they "
             "are gone when the last private tab closes. Sites still see you, your provider "
             "still sees where you go, and files you download stay on this computer.</p>");
+    g_string_append(s, "<h3>Favorites</h3><ul>");
     gsize before = s->len;
     GPtrArray *marks = bm_load();
     for (guint i = 0; i < marks->len; i++) {
@@ -1168,6 +1218,19 @@ static void apply_site(Tab *t, const char *uri) {
     if (!host) {
         /* about:, data:, local files: keep the policy, but follow dark mode. */
         t->yt_want = t->prefetch_want = FALSE;
+        /* ...and not the last site's simple view or "no JavaScript", which cannot be
+         * switched off from here. The filters go too; the next site puts its own back. */
+        gboolean js = cfg_bool("javascript", TRUE);
+        WebKitSettings *own = webkit_web_view_get_settings(t->view);
+        if (webkit_settings_get_enable_javascript_markup(own) != js)
+            webkit_settings_set_enable_javascript_markup(own, js);
+        t->light = FALSE;
+        if (t->noscripts_on) {
+            webkit_user_content_manager_remove_all_filters(
+                webkit_web_view_get_user_content_manager(t->view));
+            t->ads_on = t->annoy_on = t->custom_on = t->lite_on = FALSE;
+            t->frames_on = t->scripts3_on = t->noscripts_on = FALSE;
+        }
         if (invert_all() != (t->dark_on != DARK_NONE))
             install_content(t, t->images, t->frames_script_on,
                             invert_all() ? DARK_AUTO : DARK_NONE, t->gpc_on);
@@ -1268,6 +1331,13 @@ static void load_in_view(Tab *t) {
     static gboolean once;
     if (!once) { once = TRUE; tmark("first page asked for"); }
     webkit_web_view_load_uri(t->view, t->uri);
+    /* The engine writes addresses its own way ("https://Site.example" becomes
+     * "https://site.example/"), and on_decide compares with what it will say. */
+    const char *now = webkit_web_view_get_uri(t->view);
+    if (now && *now) {
+        g_free(t->asked);
+        t->asked = g_strdup(now);
+    }
 }
 
 static void tab_go(Tab *t, const char *uri) {
@@ -1287,37 +1357,43 @@ static void tab_go(Tab *t, const char *uri) {
  * are checked before a page is loaded. The content blocker is not used for
  * this: it would only show a blank error. */
 
-typedef struct { char *text; char **host; guint n; const char *why; } HostList;
+/* Only a 64-bit hash of each name is kept, sorted: a quarter of the memory of the names.
+ * A listed name is always found; one that is not listed matches by chance once in 10^14. */
+typedef struct { guint64 *host; guint n; const char *why; } HostList;
 
 static GPtrArray *host_lists;
 
+static guint64 host_hash(const char *name, size_t n) {
+    guint64 h = G_GUINT64_CONSTANT(14695981039346656037);           /* FNV-1a */
+    while (n--) h = (h ^ (guchar)*name++) * G_GUINT64_CONSTANT(1099511628211);
+    return h;
+}
+
 static int host_cmp(const void *a, const void *b) {
-    return strcmp(*(char *const *)a, *(char *const *)b);
+    guint64 x = *(const guint64 *)a, y = *(const guint64 *)b;
+    return (x > y) - (x < y);
 }
 
 static void host_list_free(gpointer p) {
     HostList *l = p;
-    g_free(l->text);
     g_free(l->host);
     g_free(l);
 }
 
-/* One file of host names, kept as one block of text plus an index. */
+/* One file of host names, one on each line. */
 static void add_host_list(const char *path, const char *why) {
+    char *text = NULL;
+    if (!g_file_get_contents(path, &text, NULL, NULL)) return;
     HostList *l = g_new0(HostList, 1);
-    if (!g_file_get_contents(path, &l->text, NULL, NULL)) {
-        g_free(l);
-        return;
-    }
     guint lines = 1;
-    for (char *c = l->text; *c; c++) lines += *c == '\n';
-    l->host = g_new(char *, lines);
-    for (char *c = l->text, *end; *c; c = end) {
-        end = strchr(c, '\n');
-        if (end) *end++ = 0;
-        else end = c + strlen(c);
-        if (*c) l->host[l->n++] = c;
+    for (char *c = text; *c; c++) lines += *c == '\n';
+    l->host = g_new(guint64, lines);
+    for (const char *c = text; *c;) {
+        size_t n = strcspn(c, "\n");
+        if (n) l->host[l->n++] = host_hash(c, n);
+        c += n + (c[n] == '\n');
     }
+    g_free(text);
     qsort(l->host, l->n, sizeof *l->host, host_cmp);
     l->why = why;
     g_ptr_array_add(host_lists, l);
@@ -1370,9 +1446,10 @@ static const char *danger(const char *uri) {
         /* the name itself, then the names it sits under, down to the registered one */
         const char *base = soup_tld_get_base_domain(host, NULL);
         for (const char *name = host; !why && name;) {
+            guint64 key = host_hash(name, strlen(name));
             for (guint i = 0; !why && i < host_lists->len; i++) {
                 HostList *l = host_lists->pdata[i];
-                if (bsearch(&name, l->host, l->n, sizeof *l->host, host_cmp)) why = l->why;
+                if (bsearch(&key, l->host, l->n, sizeof *l->host, host_cmp)) why = l->why;
             }
             const char *dot = strchr(name, '.');
             /* For endings the registry list does not know, stop at two labels. */
@@ -1413,7 +1490,10 @@ static gboolean show_warning(gpointer d) {
             "<p>Nothing was sent to the site.</p><a class=safe href='sparrow-warn:back'>Go back</a>"
             "<a href='sparrow-warn:%s'>Open it anyway (this session)</a>",
             host ? host : w->uri, w->why, t->warn_key);
-        webkit_web_view_load_alternate_html(t->view, html, w->uri, NULL);
+        /* An address of its own: without one the page belongs to whoever opened the window,
+         * who could read the key above and press the button. Not the site's address either,
+         * or the engine asks the site for its icon. */
+        webkit_web_view_load_alternate_html(t->view, html, w->uri, "sparrow-warn:page");
         g_free(html);
         g_free(host);
     }
@@ -1425,7 +1505,7 @@ static gboolean show_warning(gpointer d) {
 
 /* The two buttons of the warning page. */
 static void warning_answer(Tab *t, const char *answer) {
-    if (!t->warn_url) return;
+    if (!t->warn_url || g_strcmp0(t->uri, t->warn_url) != 0) return;     /* not from that page */
     if (g_str_equal(answer, "back")) {
         char *to = g_strdup(t->warn_from ? t->warn_from : "sparrow:home");
         tab_go(t, to);
@@ -1623,6 +1703,14 @@ static void on_title(WebKitWebView *v, GParamSpec *p, Tab *t) {
     if (t == current_tab()) update_ui();
 }
 
+static guint session_timer;
+
+static gboolean session_save_now(gpointer d) {
+    session_timer = 0;
+    save_session();
+    return G_SOURCE_REMOVE;
+}
+
 static void on_uri(WebKitWebView *v, GParamSpec *p, Tab *t) {
     const char *u = webkit_web_view_get_uri(v);
     if (!u || !*u) return;
@@ -1633,6 +1721,9 @@ static void on_uri(WebKitWebView *v, GParamSpec *p, Tab *t) {
     char *copy = g_strdup(u);
     g_free(t->uri);
     t->uri = copy;
+    /* many sites change their address without loading a page; kept back a little, as some
+     * do it all the time */
+    if (!session_timer) session_timer = g_timeout_add_seconds(3, session_save_now, NULL);
     if (t == current_tab()) update_ui();
 }
 
@@ -1856,10 +1947,19 @@ static gboolean on_decide(WebKitWebView *v, WebKitPolicyDecision *d,
                 webkit_policy_decision_ignore(d);
                 status("Blocked a download started by a frame inside the page.", 8);
             } else {
+                /* the page stays: the next load is not to be taken for this address */
+                g_clear_pointer(&t->pending, g_free);
                 webkit_policy_decision_download(d);     /* asks before saving */
             }
             return TRUE;
         }
+        /* A script, a refresh or a form can lead here without on_decide() knowing that it
+         * was the page itself and not a frame. This is the last moment before the page's
+         * own scripts run: at "committed" they already have. */
+        guint code = webkit_uri_response_get_status_code(res);
+        if (code != 204 && code != 205 &&
+            webkit_response_policy_decision_is_main_frame_main_resource(r))
+            apply_site(t, webkit_uri_response_get_uri(res));
         return FALSE;
     }
 
@@ -1962,8 +2062,9 @@ static gboolean on_decide(WebKitWebView *v, WebKitPolicyDecision *d,
         /* Put the site's rules in place before the first request, when this is
          * clearly the page itself and not a frame in it. */
         WebKitNavigationType kind = webkit_navigation_action_get_navigation_type(a);
+        /* (A redirect may be a frame's; the page's own is dealt with at "redirected".) */
         if (is_web(uri) && (kind != WEBKIT_NAVIGATION_TYPE_OTHER ||
-            webkit_navigation_action_is_redirect(a) || g_strcmp0(t->asked, uri) == 0)) {
+            g_strcmp0(t->asked, uri) == 0)) {
             /* Only where it matters: a link inside a frame would otherwise
              * give the whole tab the frame's settings. */
             char *h = host_of(uri);
@@ -1999,8 +2100,11 @@ static void on_view_ready(WebKitWebView *v, Tab *t) {
  * page must not be able to close the user's own tabs, or with the last one the
  * browser. */
 static void on_close_request(WebKitWebView *v, Tab *t) {
-    if (t->popup || g_object_get_data(G_OBJECT(v), "closing")) tab_close(t, FALSE);
-    else status("The page tried to close its tab. Close it yourself with Ctrl+W.", 6);
+    gboolean asked = g_object_get_data(G_OBJECT(v), "closing") != NULL;
+    if (t->popup || asked) {
+        if (!asked && B.tabs && !B.tabs->next) tab_new("sparrow:home", TRUE);
+        tab_close(t, FALSE);
+    } else status("The page tried to close its tab. Close it yourself with Ctrl+W.", 6);
 }
 
 static void note_dialog_closed(GObject *view) {
@@ -2067,7 +2171,7 @@ static void on_responsive(WebKitWebView *v, GParamSpec *p, Tab *t) {
         /* A page waiting for an answer to its own question is not stuck. */
         if (!g_object_get_data(G_OBJECT(v), "dialog-open"))
             status("This page is not responding. Wait, or close its tab with Ctrl+W.", 0);
-    } else
+    } else if (B.status)
         gtk_widget_hide(B.status);
 }
 
@@ -2214,7 +2318,7 @@ static const char frames_js[] =
     "setTimeout(()=>{f.style.display=was;f.src=f.getAttribute('src');b.remove()},400)})};"
     "const all=()=>document.querySelectorAll('iframe').forEach(cover);"
     "addEventListener('DOMContentLoaded',()=>{all();new MutationObserver(all)"
-    ".observe(document,{subtree:true,childList:true})})})()";
+    ".observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['src']})})})()";
 
 static WebKitUserScript *world_script(const char *source) {
     return webkit_user_script_new_for_world(source, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
@@ -2470,6 +2574,8 @@ static void reopen_tab(void) {
     g_free(uri);
 }
 
+static Tab *site_tab;       /* the tab the site settings window was opened for */
+
 static void tab_destroy(Tab *t) {
     g_free(t->ltarget);
     gboolean shares_process = t->popup || t->opener || t->children;
@@ -2484,6 +2590,7 @@ static void tab_destroy(Tab *t) {
         if (o->opener == t) o->opener = NULL;
     }
     B.tabs = g_list_remove(B.tabs, t);
+    if (site_tab == t) site_tab = NULL;
     retune_tabs();
     if (t->view) {
         WebKitUserContentManager *m = webkit_web_view_get_user_content_manager(t->view);
@@ -2492,7 +2599,10 @@ static void tab_destroy(Tab *t) {
         if (B.tabs) dispose_view(t->view, shares_process);   /* else we are quitting */
         t->view = NULL;
     }
-    gtk_widget_destroy(t->page);
+    GtkWidget *page = g_object_ref(t->page);
+    gtk_widget_destroy(page);
+    g_object_set_data(G_OBJECT(page), "tab", NULL);     /* late answers may still hold the page */
+    g_object_unref(page);
     g_free(t->uri);
     g_free(t->title);
     g_clear_pointer(&t->favicon, cairo_surface_destroy);
@@ -2529,15 +2639,27 @@ static void tab_close(Tab *t, gboolean ask_page) {
         webkit_web_view_try_close(t->view);
         return;
     }
+    if (B.downloads && B.tabs && !B.tabs->next) {       /* the last tab: this quits, so ask first */
+        t->dirty = FALSE;       /* its page has had its say */
+        gtk_window_close(GTK_WINDOW(B.win));
+        return;
+    }
     tab_destroy(t);
 }
 
 static gboolean after_switch(gpointer d) {
     if (B.win) {
+        Tab *t = current_tab();     /* the keys work on the page now, not on the address bar */
+        if (t && t->view && is_web(t->uri) && gtk_widget_has_focus(B.url) &&
+            !gtk_editable_get_selection_bounds(GTK_EDITABLE(B.url), NULL, NULL))
+            gtk_widget_grab_focus(GTK_WIDGET(t->view));
+        else if (!C.on && t && t->view && g_strcmp0(t->uri, "sparrow:home") == 0 && gtk_widget_get_visible(B.url))
+            gtk_widget_grab_focus(B.url);       /* as when it was opened: type and go (on a phone the keyboard would jump up) */
         enforce_limit();
         update_ui();
         save_session();
         hide_hover();
+        switcher_refill_idle(NULL);                 /* the list marks the tab shown */
         if (gtk_widget_get_visible(B.findbar)) find_run();   /* the bar follows the tab */
     }
     return G_SOURCE_REMOVE;
@@ -2547,6 +2669,7 @@ static void on_switch(GtkNotebook *nb, GtkWidget *page, guint n, gpointer d) {
     Tab *t = g_object_get_data(G_OBJECT(page), "tab");
     if (!t || !B.win) return;           /* pages also "switch" during teardown */
     t->used = g_get_monotonic_time();
+    url_show(t);                /* an address half typed in the other tab does not come along */
     if (!t->view) tab_load(t);
     /* current_tab() still names the old page during this signal. */
     g_idle_add(after_switch, NULL);
@@ -2570,8 +2693,15 @@ static void save_session(void) {
     }
     char *p = g_build_filename(B.datadir, "session", NULL);
     char *all = g_strdup_printf("%d\n%s", shown, s->str);
-    g_file_set_contents_full(p, all, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
-    g_free(all);
+    static char *last;          /* a page load asks two or three times; each write waits for the disk */
+    if (g_strcmp0(all, last) == 0) {
+        g_free(all);
+    } else if (g_file_set_contents_full(p, all, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL)) {
+        g_free(last);
+        last = all;
+    } else {
+        g_free(all);
+    }
     g_free(p);
     g_string_free(s, TRUE);
 }
@@ -2678,6 +2808,52 @@ static gboolean close_empty_tab(gpointer t) {
     return G_SOURCE_REMOVE;
 }
 
+/* The engine's network process, or 0 if there is not exactly one. */
+static int network_pid(void) {
+    GDir *d = g_dir_open("/proc", 0, NULL);
+    const char *n;
+    int found = 0, many = 0;
+    while (d && (n = g_dir_read_name(d))) {
+        if (!g_ascii_isdigit(*n)) continue;
+        char *path = g_strdup_printf("/proc/%s/stat", n), *s = NULL;
+        g_file_get_contents(path, &s, NULL, NULL);
+        const char *end = s ? strrchr(s, ')') : NULL;
+        int parent = 0;
+        if (end && strstr(s, "(WebKitNetwork") && sscanf(end + 1, " %*c %d", &parent) == 1 &&
+            parent == getpid()) {
+            found = atoi(n);
+            many++;
+        }
+        g_free(s);
+        g_free(path);
+    }
+    if (d) g_dir_close(d);
+    return many == 1 ? found : 0;
+}
+
+/* When the network process dies, the engine reports no end for its downloads, and
+ * cancelling one crashes inside the engine (seen with 2.54). */
+static gboolean download_lost(WebKitDownload *dl) {
+    int pid = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(dl), "network"));
+    return pid && kill(pid, 0) && errno == ESRCH;
+}
+
+static gboolean download_watch(gpointer p) {
+    WebKitDownload *dl = p;
+    if (g_object_get_data(G_OBJECT(dl), "over")) return G_SOURCE_REMOVE;
+    if (!download_lost(dl)) return G_SOURCE_CONTINUE;
+    GError *e = g_error_new_literal(WEBKIT_DOWNLOAD_ERROR, WEBKIT_DOWNLOAD_ERROR_NETWORK,
+                                    "the engine's network process stopped");
+    g_signal_emit_by_name(dl, "failed", e);
+    g_signal_emit_by_name(dl, "finished");
+    g_error_free(e);
+    return G_SOURCE_REMOVE;
+}
+
+static void download_cancel(WebKitDownload *dl) {
+    if (!download_lost(dl) && !g_object_get_data(G_OBJECT(dl), "over")) webkit_download_cancel(dl);
+}
+
 typedef struct { WebKitDownload *dl; GtkWidget *page, *question; char *name; } Wanted;
 static GList *unanswered;
 
@@ -2686,11 +2862,13 @@ static void download_answer(GtkDialog *dialog, int response, Wanted *w) {
     if (t && !g_list_find(B.tabs, t)) t = NULL;
     if (t) t->asking = FALSE;
     unanswered = g_list_remove(unanswered, w);
-    if (response == GTK_RESPONSE_ACCEPT) {
-        save_download(w->dl, w->name);
-    } else {
+    if (response != GTK_RESPONSE_ACCEPT) {
         if (t) t->no_downloads = TRUE;
-        webkit_download_cancel(w->dl);
+        download_cancel(w->dl);
+    } else if (download_lost(w->dl) || g_object_get_data(G_OBJECT(w->dl), "over")) {
+        status("The connection ended before the download could start. Try it again.", 8);
+    } else {
+        save_download(w->dl, w->name);
     }
     if (dialog) gtk_widget_destroy(GTK_WIDGET(dialog));
     g_object_unref(w->dl);
@@ -2761,8 +2939,24 @@ static void on_dl_failed(WebKitDownload *dl, GError *e, gpointer d) {
     g_free(msg);
 }
 
+/* The engine also says "finished" when the server hangs up before the promised end. */
+static gboolean cut_short(WebKitDownload *dl) {
+    WebKitURIResponse *res = webkit_download_get_response(dl);
+    SoupMessageHeaders *h = res ? webkit_uri_response_get_http_headers(res) : NULL;
+    if (!h || soup_message_headers_get_encoding(h) != SOUP_ENCODING_CONTENT_LENGTH ||
+        soup_message_headers_get_one(h, "Content-Encoding")) return FALSE;
+    return webkit_download_get_received_data_length(dl) <
+           (guint64)soup_message_headers_get_content_length(h);
+}
+
 static void on_dl_finished(WebKitDownload *dl, gpointer d) {
     B.downloads--;
+    if (!g_object_get_data(G_OBJECT(dl), "failed") && cut_short(dl)) {
+        GError *e = g_error_new_literal(WEBKIT_DOWNLOAD_ERROR, WEBKIT_DOWNLOAD_ERROR_NETWORK,
+                                        "the connection ended before the whole file arrived");
+        on_dl_failed(dl, e, NULL);
+        g_error_free(e);
+    }
     dm_finished(dl);
     Tab *t = tab_of_view(webkit_download_get_web_view(dl));
     if (t && t->downloading) {
@@ -2783,6 +2977,7 @@ static void on_dl_finished(WebKitDownload *dl, gpointer d) {
         g_free(msg); g_free(safe); g_free(shown); g_free(home); g_free(dir); g_free(name); g_free(path);
     }
     if (B.win && !B.downloads && !gtk_widget_get_visible(B.win)) gtk_widget_destroy(B.win);
+    g_object_set_data(G_OBJECT(dl), "over", GINT_TO_POINTER(1));
     g_application_release(G_APPLICATION(B.app));
 }
 
@@ -2794,6 +2989,8 @@ static void on_download(WebKitWebContext *c, WebKitDownload *dl, gpointer d) {
     g_signal_connect(dl, "decide-destination", G_CALLBACK(on_destination), NULL);
     g_signal_connect(dl, "failed", G_CALLBACK(on_dl_failed), NULL);
     g_signal_connect(dl, "finished", G_CALLBACK(on_dl_finished), NULL);
+    g_object_set_data(G_OBJECT(dl), "network", GINT_TO_POINTER(network_pid()));
+    g_timeout_add_seconds_full(G_PRIORITY_DEFAULT, 2, download_watch, g_object_ref(dl), g_object_unref);
 }
 
 /* ---------- ad filter loading ----------
@@ -3852,6 +4049,16 @@ static char *without_userinfo(const char *uri) {
     return g_strdup_printf("%.*s%s", (int)(start - uri), uri, at + 1);
 }
 
+/* The tab's own address in the address bar, in place of anything typed there. */
+static void url_show(Tab *t) {
+    B.updating_url = TRUE;
+    char *shown = without_userinfo(t->uri);
+    gtk_entry_set_text(GTK_ENTRY(B.url), g_str_equal(t->uri, "sparrow:home") ? "" : shown);
+    g_free(shown);
+    B.updating_url = FALSE;
+    g_object_set_data(G_OBJECT(B.url), "edited", NULL);
+}
+
 static void update_ui(void) {
     Tab *t = current_tab();
     if (!t) return;
@@ -3866,17 +4073,12 @@ static void update_ui(void) {
     /* Never overwrite an address the user is in the middle of typing. */
     gboolean typing = gtk_widget_has_focus(B.url) &&
                       g_object_get_data(G_OBJECT(B.url), "edited");
-    if (!typing) {
-        B.updating_url = TRUE;
-        char *shown = without_userinfo(t->uri);
-        gtk_entry_set_text(GTK_ENTRY(B.url),
-                           g_str_equal(t->uri, "sparrow:home") ? "" : shown);
-        g_free(shown);
-        B.updating_url = FALSE;
-        g_object_set_data(G_OBJECT(B.url), "edited", NULL);
-    }
+    if (!typing) url_show(t);
     double p = loading ? webkit_web_view_get_estimated_load_progress(v) : 0;
     gtk_entry_set_progress_fraction(GTK_ENTRY(B.url), p);
+    /* a long address that was typed or pasted: show its start, where the site's name is */
+    if (!gtk_widget_has_focus(B.url) && gtk_editable_get_position(GTK_EDITABLE(B.url)) != 0)
+        gtk_editable_set_position(GTK_EDITABLE(B.url), 0);
 
     GTlsCertificate *cert = NULL;
     GTlsCertificateFlags err = 0;
@@ -3924,7 +4126,8 @@ static void toggle_site(const char *key, gboolean def) {
 
 static void save_config(void) {
     char *p = g_build_filename(B.confdir, "config.ini", NULL);
-    g_key_file_save_to_file(B.cfg, p, NULL);
+    if (!g_key_file_save_to_file(B.cfg, p, NULL) && B.win)
+        status("Could not save the settings. Is the disk full?", 8);
     g_free(p);
 }
 
@@ -4234,6 +4437,7 @@ static void on_not_found(WebKitFindController *fc, Tab *t) {
 }
 
 static void find_show(void) {
+    switcher_hide();            /* the phone layout's list of tabs covers the page */
     gtk_widget_show(B.findbar);
     gtk_widget_grab_focus(B.findentry);
     gtk_editable_select_region(GTK_EDITABLE(B.findentry), 0, -1);
@@ -4284,6 +4488,12 @@ static gboolean on_url_click(GtkWidget *w, GdkEventButton *e, gpointer d) {
     return TRUE;
 }
 
+/* Ctrl+L and F6: also when the bar has the focus already, what is typed next replaces it. */
+static void url_focus(void) {
+    gtk_widget_grab_focus(B.url);
+    gtk_editable_select_region(GTK_EDITABLE(B.url), 0, -1);
+}
+
 static void on_url_edit(GtkEditable *e, gpointer d) {
     if (!B.updating_url) g_object_set_data(G_OBJECT(e), "edited", GINT_TO_POINTER(1));
 }
@@ -4305,6 +4515,7 @@ static void on_url_go(GtkEntry *e, gpointer d) {
         update_ui();
         return;
     }
+    t->no_downloads = FALSE;        /* refusing one was about what the page did, not the user */
     tab_go(t, u);
     if (t->view) gtk_widget_grab_focus(GTK_WIDGET(t->view));
     update_ui();
@@ -4331,6 +4542,7 @@ static void bench_open_tab(const char *uri) { tab_new(uri, TRUE); }
 static void on_newtab(GtkButton *b, gpointer d) { tab_new("sparrow:home", TRUE); }
 static void on_star(GtkButton *b, gpointer d) { bookmark_current(); }
 static void on_home(GtkButton *b, gpointer d) {
+    switcher_hide();
     Tab *t = current_tab();
     char *home = home_address();
     if (t) tab_go(t, home);
@@ -4509,6 +4721,9 @@ static GtkWidget *global_check(GtkWidget *box, const char *group, const char *ke
 }
 
 static void on_site_check(GtkToggleButton *b, gpointer d) {
+    /* ticked again after "open the unencrypted version anyway": that choice ends */
+    if (g_strcmp0(g_object_get_data(G_OBJECT(b), "key"), "https-only") == 0 && gtk_toggle_button_get_active(b))
+        g_hash_table_remove(B.http_ok, S.host);
     site_set(S.host, g_object_get_data(G_OBJECT(b), "key"), gtk_toggle_button_get_active(b));
     purge_cache();
     push_clean();
@@ -4575,7 +4790,7 @@ static void on_default_images(GtkComboBox *c, gpointer d) {
 }
 
 static void on_keep(GtkToggleButton *b, gpointer d) {
-    Tab *t = current_tab();
+    Tab *t = site_tab;
     if (t) {
         t->keep = gtk_toggle_button_get_active(b);
         tab_icon(t);
@@ -5336,11 +5551,14 @@ static void light_section(GtkWidget *box) {
     add(box, grid);
 }
 
-static void settings_closed(void) {
+static void settings_closed(Tab *t) {
     /* Reloading loses typed form data, so never do it needlessly or over input. */
-    Tab *t = current_tab();
-    if (S.changed && t && !t->dirty) reload_current();
-    else if (S.changed) status("The new settings apply when you next load a page.", 6);
+    if (S.changed && t && !t->dirty) {
+        if (t->view) {              /* an unloaded tab gets the new settings when shown */
+            apply_site(t, t->uri);
+            webkit_web_view_reload(t->view);
+        }
+    } else if (S.changed) status("The new settings apply when you next load a page.", 6);
     update_ui();
 }
 
@@ -5349,22 +5567,28 @@ static GtkWidget *site_window;          /* the site settings window, while open 
 static GtkWidget *settings_window;      /* closed before showing another screen */
 
 static void site_done(GtkDialog *d, int response, gpointer unused) {
+    Tab *t = site_tab;                  /* not always the one shown now */
     site_window = NULL;
+    site_tab = NULL;
     gtk_widget_destroy(GTK_WIDGET(d));
-    if (B.win) settings_closed();
+    if (B.win) settings_closed(t);
 }
 
 /* Not modal: the other windows (performance, downloads) stay usable. Only one of the
  * two settings windows is open at a time, as they share some state. */
 static void show_site_dialog(void) {
     if (settings_window) gtk_dialog_response(GTK_DIALOG(settings_window), GTK_RESPONSE_CLOSE);
-    if (site_window) {
+    Tab *t = current_tab();
+    char *host = t && !t->opener && is_web(t->uri) ? host_of(t->uri) : NULL;
+    if (site_window && t == site_tab && g_strcmp0(host, S.host) == 0) {
         gtk_window_present(GTK_WINDOW(site_window));
+        g_free(host);
         return;
     }
-    Tab *t = current_tab();
+    if (site_window) gtk_dialog_response(GTK_DIALOG(site_window), GTK_RESPONSE_CLOSE);
     g_free(S.host);
-    S.host = t && !t->opener && is_web(t->uri) ? host_of(t->uri) : NULL;
+    S.host = host;
+    site_tab = t;
     S.changed = FALSE;
     GtkWidget *d = gtk_dialog_new_with_buttons("Settings for this site", GTK_WINDOW(B.win),
         GTK_DIALOG_DESTROY_WITH_PARENT, "_Close", GTK_RESPONSE_CLOSE, NULL);
@@ -5434,7 +5658,79 @@ static void close_settings_window(void);
 
 static void close_settings(void) { close_settings_window(); }
 
+/* ---------- typed text at quitting ----------
+ * Closing a tab lets its page ask before typed text is lost. Quitting does not go through
+ * that: closing the tabs one by one would lose them from the session if the user then stays.
+ * So the pages typed into are asked whether they would object, and there is one question. */
+
+static struct {
+    gboolean sure;              /* asked already: go on */
+    guint round, left, found, timer;
+    int restart;                /* what goes on afterwards: a restart, or 0 to quit */
+    char *title;
+} Leave;
+
+static gboolean confirm(const char *title, const char *detail, const char *yes);
+static void restart_sparrow(int how);
+
+static gboolean leave_decide(gpointer d) {
+    Leave.timer = 0;
+    Leave.round++;                      /* answers still to come are too late */
+    Leave.left = 0;
+    if (!B.win) return G_SOURCE_REMOVE;
+    char *what = Leave.found == 1
+        ? g_strdup_printf("What you typed into \"%s\" may not be saved.", Leave.title)
+        : g_strdup_printf("What you typed into %u pages, \"%s\" among them, may not be saved.",
+                          Leave.found, Leave.title);
+    gboolean go = !Leave.found || confirm(Leave.restart ? "Restart Sparrow?" : "Quit Sparrow?", what,
+                                          Leave.restart ? "_Restart" : "_Quit");
+    g_free(what);
+    if (go && B.win) {
+        Leave.sure = TRUE;
+        if (Leave.restart) restart_sparrow(Leave.restart);
+        else gtk_window_close(GTK_WINDOW(B.win));
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void leave_answer(GObject *o, GAsyncResult *res, gpointer round) {
+    JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), res, NULL);
+    gboolean asks = v && jsc_value_is_boolean(v) && jsc_value_to_boolean(v);
+    g_clear_object(&v);
+    if (GPOINTER_TO_UINT(round) != Leave.round || !Leave.left) return;
+    if (asks && !Leave.found++) {
+        const char *title = webkit_web_view_get_title(WEBKIT_WEB_VIEW(o));
+        g_free(Leave.title);
+        Leave.title = g_utf8_strlen(title ? title : "", -1) > 60 ? g_utf8_substring(title, 0, 60)
+                    : g_strdup(title && *title ? title : "a page");
+    }
+    if (--Leave.left == 0) {
+        g_source_remove(Leave.timer);
+        Leave.timer = g_idle_add(leave_decide, NULL);
+    }
+}
+
+/* TRUE: wait, the pages are being asked, and quitting goes on from there. */
+static gboolean leave_check(int restart) {
+    if (Leave.sure) { Leave.sure = FALSE; return FALSE; }
+    if (Leave.timer) return TRUE;       /* asked twice in a row */
+    Leave.left = Leave.found = 0;
+    Leave.restart = restart;
+    for (GList *l = B.tabs; l; l = l->next) {
+        Tab *t = l->data;
+        if (!t->dirty || !t->view || !webkit_web_view_get_is_web_process_responsive(t->view)) continue;
+        Leave.left++;
+        webkit_web_view_evaluate_javascript(t->view,
+            "(()=>{const e=document.createEvent('BeforeUnloadEvent');e.initEvent('beforeunload',false,true);"
+            "window.dispatchEvent(e);return e.defaultPrevented||!!e.returnValue})()",
+            -1, WORLD, NULL, NULL, leave_answer, GUINT_TO_POINTER(Leave.round));
+    }
+    if (Leave.left) Leave.timer = g_timeout_add(2000, leave_decide, NULL);  /* for a stuck page */
+    return Leave.left > 0;
+}
+
 static void restart_sparrow(int how) {
+    if (how == AFTER_RESTART && leave_check(how)) return;
     B.after_quit = how;
     if (how == AFTER_RESET) {
         char *marker = g_build_filename(B.datadir, "reset-requested", NULL);
@@ -5447,13 +5743,15 @@ static void restart_sparrow(int how) {
 }
 
 static gboolean confirm(const char *title, const char *detail, const char *yes) {
-    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(B.win), GTK_DIALOG_MODAL,
-        GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE, "%s", title);
+    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(B.win), GTK_DIALOG_MODAL |
+        GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE, "%s", title);
+    g_object_ref(d);            /* the window, and this with it, may go while asking */
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", detail);
     gtk_dialog_add_buttons(GTK_DIALOG(d), "_Cancel", GTK_RESPONSE_CANCEL, yes,
                            GTK_RESPONSE_ACCEPT, NULL);
     gboolean ok = gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_ACCEPT;
     gtk_widget_destroy(d);
+    g_object_unref(d);
     return ok;
 }
 
@@ -5517,7 +5815,9 @@ static void on_try(GtkButton *b, gpointer d) {
         break;
     }
     case TRY_RESTART:
-        restart_sparrow(AFTER_RESTART);
+        if (!B.downloads || confirm("Restart and stop the download?",
+                                    "A download is still running. It will have to start again.", "_Restart"))
+            restart_sparrow(AFTER_RESTART);
         break;
     case TRY_RESET: {
         char *detail = g_strdup_printf("This deletes, for good:\n\n"
@@ -6464,9 +6764,19 @@ static void settings_style(void) {
     g_object_unref(css);
 }
 
+/* The settings window's widgets take some 5 MB. Freed, they stay with the C library for later
+ * use; this hands back what it can. (musl returns memory by itself.) */
+static gboolean trim_heap(gpointer d) {
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+    return G_SOURCE_REMOVE;
+}
+
 /* However the window goes (Close, Escape, or destroyed from outside), nothing may point
  * into it afterwards. */
 static void settings_destroyed(GtkWidget *w, gpointer unused) {
+    g_timeout_add_seconds(1, trim_heap, NULL);
     if (settings_window != w) return;
     S.video_state = S.video_button = NULL;
     S.custom_box = NULL;
@@ -6479,7 +6789,7 @@ static void settings_destroyed(GtkWidget *w, gpointer unused) {
 
 static void settings_done(GtkDialog *d, int response, gpointer unused) {
     gtk_widget_destroy(GTK_WIDGET(d));
-    if (B.win) settings_closed();
+    if (B.win) settings_closed(current_tab());
 }
 
 static GtkWidget *scrolled(GtkWidget *child) {
@@ -6567,6 +6877,7 @@ static void show_settings(int page) {
     SW.results_title = gtk_label_new(NULL);
     gtk_label_set_xalign(GTK_LABEL(SW.results_title), 0);
     gtk_label_set_line_wrap(GTK_LABEL(SW.results_title), TRUE);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(SW.results_title), PANGO_WRAP_WORD_CHAR);   /* one long word */
     gtk_label_set_max_width_chars(GTK_LABEL(SW.results_title), 50);
     add(rbox, SW.results_title);
     SW.results = gtk_list_box_new();
@@ -6683,6 +6994,7 @@ static void show_menu(GtkWidget *under, const Item *items, int n) {
         gtk_menu_shell_append(GTK_MENU_SHELL(m), it);
     }
     gtk_menu_attach_to_widget(GTK_MENU(m), under, NULL);
+    g_signal_connect(m, "selection-done", G_CALLBACK(gtk_widget_destroy), NULL);
     gtk_widget_show_all(m);
     gtk_menu_popup_at_widget(GTK_MENU(m), under, GDK_GRAVITY_SOUTH_EAST,
                              GDK_GRAVITY_NORTH_EAST, NULL);
@@ -6780,7 +7092,7 @@ static gboolean on_key(GtkWidget *w, GdkEventKey *e, gpointer d) {
             return TRUE;
         }
         switch (k) {
-        case GDK_KEY_l: gtk_widget_grab_focus(B.url); return TRUE;
+        case GDK_KEY_l: url_focus(); return TRUE;
         case GDK_KEY_t:
             if (e->state & GDK_SHIFT_MASK) reopen_tab();
             else tab_new("sparrow:home", TRUE);
@@ -6811,7 +7123,7 @@ static gboolean on_key(GtkWidget *w, GdkEventKey *e, gpointer d) {
     }
     if (k == GDK_KEY_F3) { find_step(!(e->state & GDK_SHIFT_MASK)); return TRUE; }
     if (k == GDK_KEY_F5) { reload_current(); return TRUE; }
-    if (k == GDK_KEY_F6) { gtk_widget_grab_focus(B.url); return TRUE; }
+    if (k == GDK_KEY_F6) { url_focus(); return TRUE; }
     if (k == GDK_KEY_F11) {
         GdkWindow *gw = gtk_widget_get_window(B.win);
         if (gdk_window_get_state(gw) & GDK_WINDOW_STATE_FULLSCREEN)
@@ -6821,6 +7133,7 @@ static gboolean on_key(GtkWidget *w, GdkEventKey *e, gpointer d) {
         return TRUE;
     }
     if (k == GDK_KEY_Escape && (e->state & GDK_SHIFT_MASK)) { show_performance(); return TRUE; }
+    if (k == GDK_KEY_Escape && switcher_shown()) { switcher_hide(); return TRUE; }
     if (k == GDK_KEY_Escape && gtk_widget_has_focus(B.url)) {      /* give up typing */
         g_object_set_data(G_OBJECT(B.url), "edited", NULL);
         if (t && t->view) gtk_widget_grab_focus(GTK_WIDGET(t->view));
@@ -6841,6 +7154,30 @@ static void add_completion(const char *uri, const char *title, void *store) {
     gtk_list_store_insert_with_values(store, &it, -1, 0, uri, -1);
 }
 
+/* Typing "exam" finds "https://www.example.org/": nobody types the beginning. */
+static gboolean completion_fits(GtkEntryCompletion *c, const char *key, GtkTreeIter *it, gpointer d) {
+    char *uri = NULL;
+    gtk_tree_model_get(gtk_entry_completion_get_model(c), it, 0, &uri, -1);
+    char *low = uri ? g_utf8_casefold(uri, -1) : g_strdup("");
+    const char *s = strstr(low, "://");
+    s = s ? s + 3 : low;
+    gboolean fits = *key && (g_str_has_prefix(low, key) || g_str_has_prefix(s, key) ||
+                             (g_str_has_prefix(s, "www.") && g_str_has_prefix(s + 4, key)));
+    g_free(low);
+    g_free(uri);
+    return fits;
+}
+
+/* Choosing one opens it, without a second Enter. */
+static gboolean on_completion(GtkEntryCompletion *c, GtkTreeModel *m, GtkTreeIter *it, gpointer d) {
+    char *uri = NULL;
+    gtk_tree_model_get(m, it, 0, &uri, -1);
+    gtk_entry_set_text(GTK_ENTRY(B.url), uri ? uri : "");
+    g_free(uri);
+    g_signal_emit_by_name(B.url, "activate");
+    return TRUE;
+}
+
 static GtkWidget *button(const char *icon, const char *tip, GCallback cb) {
     GtkWidget *b = icon_button(icon);
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
@@ -6850,13 +7187,18 @@ static GtkWidget *button(const char *icon, const char *tip, GCallback cb) {
 }
 
 static void on_destroy(GtkWidget *w, gpointer d) {
+    gtk_window_set_focus(GTK_WINDOW(w), NULL);      /* GTK would look at it again after it is gone */
     B.win = NULL;
+    if (B.status_timer) g_source_remove(B.status_timer);
+    B.status_timer = 0;
+    B.status = NULL;            /* the pages may still report something while they end */
     stop_setup_helper();        /* do not leave a download running on its own */
     g_application_quit(G_APPLICATION(B.app));
 }
 
 static gboolean on_delete(GtkWidget *w, GdkEvent *e, gpointer d) {
     save_session();
+    if (leave_check(0)) return TRUE;
     if (!B.downloads) return FALSE;
     GtkWidget *q = gtk_message_dialog_new(GTK_WINDOW(w), GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION,
         GTK_BUTTONS_NONE, "%d download%s still running", B.downloads, B.downloads == 1 ? "" : "s");
@@ -7299,6 +7641,8 @@ static void build_window(void) {
     GtkEntryCompletion *comp = gtk_entry_completion_new();
     gtk_entry_completion_set_model(comp, GTK_TREE_MODEL(B.completions));
     gtk_entry_completion_set_text_column(comp, 0);
+    gtk_entry_completion_set_match_func(comp, completion_fits, NULL, NULL);
+    g_signal_connect(comp, "match-selected", G_CALLBACK(on_completion), NULL);
     gtk_entry_set_completion(GTK_ENTRY(B.url), comp);
     g_object_unref(comp);
 
@@ -7345,6 +7689,7 @@ static void build_window(void) {
     g_signal_connect(B.book, "button-press-event", G_CALLBACK(on_strip_click), NULL);
     g_signal_connect(B.book, "page-added", G_CALLBACK(on_tab_count), GINT_TO_POINTER(1));
     g_signal_connect(B.book, "page-removed", G_CALLBACK(on_tab_count), NULL);
+    g_signal_connect(B.book, "page-reordered", G_CALLBACK(save_session), NULL);
     g_signal_connect(B.back, "button-press-event", G_CALLBACK(on_history_click), NULL);
     g_signal_connect(B.fwd, "button-press-event", G_CALLBACK(on_history_click),
                      GINT_TO_POINTER(1));
@@ -7357,6 +7702,8 @@ static void build_window(void) {
 
     B.findbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     B.findentry = gtk_search_entry_new();
+    gtk_entry_set_width_chars(GTK_ENTRY(B.findentry), 5);           /* a phone's width is enough for */
+    gtk_entry_set_max_width_chars(GTK_ENTRY(B.findentry), 20);      /* it with the number of matches */
     find_result = gtk_label_new("");
     g_signal_connect(B.findentry, "changed", G_CALLBACK(on_find_changed), NULL);
     g_signal_connect(B.findentry, "activate", G_CALLBACK(on_find_next), NULL);
@@ -7506,6 +7853,33 @@ static WebKitWebContext *private_context(void) {
     return B.pctx;
 }
 
+/* Gives a new window its icon. GTK would do so from the icon's name, but then keeps every
+ * size of the picture in memory (0.75 MB); here they go once the X server has them. */
+static int by_width(gconstpointer a, gconstpointer b) {
+    return gdk_pixbuf_get_width((GdkPixbuf *)a) - gdk_pixbuf_get_width((GdkPixbuf *)b);
+}
+
+static gboolean icon_for_window(GSignalInvocationHint *hint, guint n, const GValue *v, gpointer d) {
+    GtkWidget *w = g_value_get_object(v);
+    if (!GTK_IS_WINDOW(w) || gtk_window_get_window_type(GTK_WINDOW(w)) != GTK_WINDOW_TOPLEVEL) return TRUE;
+    GtkIconTheme *theme = gtk_icon_theme_get_default();
+    int *sizes = gtk_icon_theme_get_icon_sizes(theme, APP_ID);
+    GList *all = NULL;
+    for (int i = 0; sizes[i]; i++) {
+        int px = sizes[i];
+        if (px < 0) continue;                                       /* the drawing: any size */
+        GtkIconInfo *info = gtk_icon_theme_lookup_icon(theme, APP_ID, px, 0);
+        const char *file = info ? gtk_icon_info_get_filename(info) : NULL;
+        GdkPixbuf *p = file ? gdk_pixbuf_new_from_file_at_size(file, px, px, NULL) : NULL;
+        if (p) all = g_list_insert_sorted(all, p, by_width);
+        g_clear_object(&info);
+    }
+    if (all) gdk_window_set_icon_list(gtk_widget_get_window(w), all);
+    g_list_free_full(all, g_object_unref);
+    g_free(sizes);
+    return TRUE;                /* and for the next window */
+}
+
 /* The icon is found even when run from the build folder, not installed. */
 static void use_own_icon(void) {
     char *dir = g_path_get_dirname(B.self);
@@ -7517,7 +7891,8 @@ static void use_own_icon(void) {
         g_free(d);
     }
     g_free(dir);
-    gtk_window_set_default_icon_name(APP_ID);
+    if (on_wayland()) gtk_window_set_default_icon_name(APP_ID);
+    else g_signal_add_emission_hook(g_signal_lookup("realize", GTK_TYPE_WIDGET), 0, icon_for_window, NULL, NULL);
 }
 
 static void apply_globals_early(void) {
@@ -7687,6 +8062,46 @@ static void set_engine_env(const char *name, const char *value) {
     env_set[n++] = name;
 }
 
+/* Reading stops at a damaged line, and the next change of a setting would write only
+ * what was read. Damaged lines are left out instead, and the file is kept as it was. */
+static void load_ini(GKeyFile *k, const char *path) {
+    GError *e = NULL;
+    char *text = NULL;
+    gsize n = 0;
+    if (g_key_file_load_from_file(k, path, G_KEY_FILE_NONE, &e) ||
+        g_error_matches(e, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
+        g_clear_error(&e);
+        return;
+    }
+    g_printerr("sparrow: %s: %s\n", path, e->message);
+    g_clear_error(&e);
+    char *kept = g_strconcat(path, ".damaged", NULL);
+    if (g_file_get_contents(path, &text, &n, NULL)) {
+        g_file_set_contents_full(kept, text, n, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL);
+        GString *good = g_string_new(NULL);
+        char **line = g_strsplit(text, "\n", -1);
+        gboolean group = FALSE;
+        for (int i = 0; line[i]; i++) {
+            const char *l = g_strstrip(line[i]);
+            GKeyFile *one = g_key_file_new();
+            char *alone = g_strconcat(*l == '[' ? "" : "[x]\n", l, "\n", NULL);
+            gboolean ok = g_utf8_validate(l, -1, NULL) &&
+                          g_key_file_load_from_data(one, alone, -1, G_KEY_FILE_NONE, NULL);
+            if (*l == '[') group = ok;      /* what follows a damaged heading belongs nowhere */
+            if (ok && group) g_string_append_printf(good, "%s\n", l);
+            g_free(alone);
+            g_key_file_free(one);
+        }
+        g_key_file_load_from_data(k, good->str, -1, G_KEY_FILE_NONE, NULL);
+        g_strfreev(line);
+        g_string_free(good, TRUE);
+        g_free(text);
+    } else {
+        g_rename(path, kept);               /* unreadable: do not write over it */
+    }
+    g_free(kept);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && (g_str_equal(argv[1], "--preload") || g_str_equal(argv[1], "--preload-evict")))
         return preload_main(g_str_equal(argv[1], "--preload-evict"));
@@ -7757,13 +8172,13 @@ int main(int argc, char **argv) {
     B.cfg = g_key_file_new();
     B.sites = g_key_file_new();
     char *p = g_build_filename(B.confdir, "config.ini", NULL);
-    g_key_file_load_from_file(B.cfg, p, G_KEY_FILE_NONE, NULL);
+    load_ini(B.cfg, p);
     g_free(p);
     p = g_build_filename(B.confdir, "sites.ini", NULL);
-    g_key_file_load_from_file(B.sites, p, G_KEY_FILE_NONE, NULL);
+    load_ini(B.sites, p);
     g_free(p);
     p = g_build_filename(B.confdir, "custom-lists.ini", NULL);
-    g_key_file_load_from_file(B.lists, p, G_KEY_FILE_NONE, NULL);
+    load_ini(B.lists, p);
     g_free(p);
 
     if (cfg_bool("clear-cache-on-quit", FALSE)) {      /* what a last run may have left */

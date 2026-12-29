@@ -749,3 +749,34 @@ Final regression after the benchmark change (run alone): identical to the previo
 - The full suite matched the reference apart from the differences tests/README.md lists.
 - Tests: `s6.sh` (needs `s5` run before it) has the odd addresses, the new `s9.sh` a frame that tries the error page's links.
 - The README was split into `docs/`, and shows the icon; the zip includes `docs/`.
+
+## Security, bug and performance round for 0.1.2 (2026-12-28)
+Six areas were gone through separately, each in a copy of its own: web-reachable code, helpers and
+stored data, memory safety (sanitizers, random driving, fuzzing), the interface, pages and
+downloads, performance. Findings were reproduced before they were fixed. Not an independent audit.
+- **Security.** A page that opened a listed site in a new window could read the warning page and
+  press "Open it anyway" (now `sparrow-warn:page` has an origin of its own; `s10.sh`). "JavaScript
+  off" for a site was ignored when a script or refresh led there. HTTPS-only ended when a site left
+  on http redirected elsewhere. "Search for the selection" in a private tab opened a normal one.
+  `name:password@192.168.1.1` was sent to the search engine. Lists follow https redirects only.
+- **Data.** One damaged line in a settings file no longer costs the rest (`*.damaged` keeps the
+  original); an unreadable bookmarks file is not replaced; block lists are replaced only when the
+  new ones are complete, and a web page is not taken for a list; import and export use little memory
+  and leave no half files.
+- **Stability.** Popups that close themselves cannot end the browser; no more dangling pointers at
+  quit or when the network process dies during a download; a killed DNS helper is started again.
+- **Pages.** GET forms are not cleaned; a page cut off halfway stays; lazy, web-component and
+  late background pictures in the click-to-load and on-screen modes; downloads that end early fail.
+- **Interface.** Address bar and tab switching, the site settings window keeps to its tab, quitting
+  through the last tab or Restart asks when a download is running, phone-width fixes, completion.
+- **Quitting asks** (the user's decision): Ctrl+Q, closing the window and Restart ask pages typed into
+  whether they object, as Ctrl+W does for one tab, and show one question for all of them (`s8.sh`).
+- **Performance.** See docs/measurements.md, "Later in December 2026". The rewritten address
+  cleaner gave the same answers as the old one on 40,000 more generated addresses.
+- The full suite matched the reference on Debian 13 and on Debian 12's libraries, apart from the
+  differences tests/README.md lists; `windows.sh`, `settings.sh` (800x600), `about.sh` and
+  `phone.sh` (360x720) passed on Debian 13. Built without warnings on Alpine 3.25; not run there.
+- Known and left: pictures preloaded by script (`new Image()`) stay empty in the click-to-load
+  modes; "Try again" after a failed POST loses the form; popups follow their opener's site settings;
+  two Sparrows without a session bus share one profile; bookmark import stops at 5,000; a frame from another port or subdomain of the
+  same site is fetched although it shows a button.

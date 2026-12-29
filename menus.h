@@ -70,7 +70,7 @@ static void act_open_here(const char *uri) {
 
 static void act_save(const char *uri) {
     Tab *t = current_tab();
-    if (t && t->view) webkit_web_view_download_uri(t->view, uri);   /* asks first */
+    if (t && t->view) g_object_unref(webkit_web_view_download_uri(t->view, uri));   /* asks first */
 }
 
 static void act_copy_plain(const char *uri) { copy_text(uri); }
@@ -93,7 +93,7 @@ static void selection_read(GObject *o, GAsyncResult *r, gpointer d) {
     if (s && *s && B.win) {
         char *shorter = g_utf8_substring(s, 0, MIN(g_utf8_strlen(s, -1), 300));
         char *url = search_url(shorter);
-        tab_new(url, TRUE);
+        tab_new_from(tab_of_view(WEBKIT_WEB_VIEW(o)), url, TRUE);     /* private stays private */
         g_free(url);
         g_free(shorter);
     } else if (B.win) {

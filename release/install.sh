@@ -12,7 +12,10 @@ as_root() {
     if [ "$(id -u)" = 0 ]; then "$@"
     elif command -v sudo >/dev/null 2>&1; then sudo "$@"
     elif command -v doas >/dev/null 2>&1; then doas "$@"
-    else su -c "$*"
+    else                # one string for su: quote each word, the folder may be "sparrow (1)"
+        words=
+        for w in "$@"; do words="$words '$(printf %s "$w" | sed "s/'/'\\\\''/g")'"; done
+        su -c "$words"
     fi
 }
 
@@ -42,7 +45,8 @@ ls /lib/ld-musl-* >/dev/null 2>&1 && compiled=
 # packages: needed to run, needed only to compile, and extras Sparrow works without
 case $family in
     debian)
-        install="apt-get install -y"; as_root apt-get update
+        install="apt-get install -y"
+        as_root apt-get update || echo "Not every package source could be read; continuing."
         run="make libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 python3 adwaita-icon-theme glib-networking ca-certificates"
         dev="build-essential pkg-config libwebkit2gtk-4.1-dev"
         extra="mpv gstreamer1.0-plugins-base gstreamer1.0-plugins-good pkexec" ;;

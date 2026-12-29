@@ -87,3 +87,23 @@ can hide differences smaller than 2 MB a process.
 | A full garbage collection of a page's scripts once it is quiet | rejected: 0-10 MB back, usually 1-3 MB, through an engine function that is not public |
 | The system memory allocator option, measured again | 5-16 MB less on blank, news-like and Wikipedia pages, 12 MB more on BBC News, 163 MB more on the data-building page, 10-40% more processor time everywhere: it stays an option, off, and its description says so |
 | Building the window (15 ms widgets, 17 ms showing them), loading block lists (25 ms), the danger lists (0.5 MB of memory) | ordinary costs; nothing to gain |
+
+### Later in December 2026
+
+Counted rather than timed (instructions, private memory of the window process, calls that wait for
+the disk), on Debian 13 with WebKitGTK 2.54, interleaved runs of local pages, five or six each.
+
+| Tried | Result |
+|---|---|
+| Freeing the main and shield menus after use | **kept** (a leak): about 210 KB for every opening |
+| Address-cleaning patterns compiled only when a piece of their text is in the address | **kept**: 1.36 to 0.12 million instructions per address with a "?", 0.1 MB less per page process; the processor time of a page did not change measurably |
+| Dangerous hosts kept as 64-bit hashes instead of names | **kept**: 0.5 MB less |
+| Window icon pictures freed once the X server has them | **kept**: about 0.6 MB less (nothing on Wayland) |
+| Session file written only when it changed | **kept**: 6 to 2 waits for the disk at the start and for a new tab |
+| Freed memory handed back after the settings window closes | **kept**: 2.1-2.7 MB (not on musl) |
+| The same after start-up | rejected: 55 KB |
+| Not counting the bytes of files without a stated length | rejected: no difference |
+| Autoscroll script off | rejected: within the noise |
+| Fewer wakeups when idle | nothing to gain: 2.4 a second for the whole browser |
+
+Together the window process needs about 1 MB less private memory (15.2 to 14.2 MB).

@@ -21,11 +21,15 @@ static void https_set_off(const char *hosts) {
     https_off = g_strsplit(hosts ? hosts : "", "\n", -1);
 }
 
-static void https_upgrade(WebKitWebPage *page, WebKitURIRequest *req) {
+static void https_upgrade(WebKitWebPage *page, WebKitURIRequest *req, WebKitURIResponse *redirect) {
     const char *uri = webkit_uri_request_get_uri(req);
     if (!https_off || !g_str_has_prefix(uri, "http://") ||
         g_strv_contains((const char *const *)https_off, "*")) return;
-    char *host = clean_host(uri), *page_host = clean_host(webkit_web_page_get_uri(page));
+    /* What a site left on http loads is left alone, but not where the site itself sends the
+     * visitor: during such a redirect the engine still names the old page. */
+    const char *here = webkit_web_page_get_uri(page);
+    gboolean leaving = redirect && g_strcmp0(webkit_uri_response_get_uri(redirect), here) == 0;
+    char *host = clean_host(uri), *page_host = leaving ? NULL : clean_host(here);
     gboolean skip = https_exempt_host(host) ||
                     g_strv_contains((const char *const *)https_off, host) ||
                     (page_host && *page_host && g_strv_contains((const char *const *)https_off, page_host));
@@ -49,9 +53,12 @@ static void gpc_set_off(const char *hosts) {
 
 static void gpc_header(WebKitWebPage *page, WebKitURIRequest *req) {
     SoupMessageHeaders *h = webkit_uri_request_get_http_headers(req);
-    if (!h || !gpc_off || g_strv_contains((const char *const *)gpc_off, "*")) return;
+    if (!h || !gpc_off) return;
     char *host = clean_host(webkit_web_page_get_uri(page));
-    if (!(host && *host && g_strv_contains((const char *const *)gpc_off, host)))
+    if (g_strv_contains((const char *const *)gpc_off, "*") ||
+        (host && *host && g_strv_contains((const char *const *)gpc_off, host)))
+        soup_message_headers_remove(h, "Sec-GPC");          /* a reload repeats the old headers */
+    else
         soup_message_headers_replace(h, "Sec-GPC", "1");
     g_free(host);
 }
@@ -80,6 +87,7 @@ static void save_data_header(WebKitWebPage *page, WebKitURIRequest *req) {
         on = g_strv_contains((const char *const *)bw_on, "*");
     }
     if (on) soup_message_headers_replace(h, "Save-Data", "on");
+    else soup_message_headers_remove(h, "Save-Data");       /* a reload repeats the old headers */
     g_free(host);
 }
 
@@ -90,6 +98,12 @@ static void clean_request(WebKitWebPage *page, WebKitURIRequest *req,
     const char *method = webkit_uri_request_get_http_method(req);
     if (method && strcmp(method, "GET") != 0) return;
     const char *uri = webkit_uri_request_get_uri(req);
+    /* A form sent with GET: what the user filled in is in the address. */
+    const char *form = g_object_get_data(G_OBJECT(page), "form");
+    if (form && g_str_has_prefix(uri, form) && strchr("?#", uri[strlen(form)])) {
+        g_object_set_data(G_OBJECT(page), "form", NULL);
+        return;
+    }
     if (clean_skips(uri) || clean_skips(webkit_web_page_get_uri(page))) return;
     char *less = clean_strip(uri);
     /* A server that insists on a parameter would send us round in circles. */
@@ -130,7 +144,7 @@ static char *images_fallback(WebKitWebPage *page) {
 
 static gboolean on_request(WebKitWebPage *page, WebKitURIRequest *req,
                            WebKitURIResponse *redirect, gpointer world) {
-    https_upgrade(page, req);
+    https_upgrade(page, req, redirect);
     clean_request(page, req, redirect);
     if (bw_on && bw_off) save_data_header(page, req);
     if (gpc_off) gpc_header(page, req);
@@ -178,9 +192,26 @@ static void on_console(WebKitWebPage *page, WebKitConsoleMessage *message, gpoin
 
 static gboolean on_page_request(WebKitWebPage *page, WebKitUserMessage *m, gpointer d);
 
+/* Remembers where a GET form is being sent, for clean_request. */
+static void on_form(WebKitWebPage *page, WebKitDOMElement *form, WebKitFormSubmissionStep step,
+                    WebKitFrame *source, WebKitFrame *target, GPtrArray *names, GPtrArray *values,
+                    gpointer d) {
+    if (step != WEBKIT_FORM_SUBMISSION_WILL_COMPLETE) return;
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    JSCValue *f = webkit_frame_get_js_value_for_dom_object(source, WEBKIT_DOM_OBJECT(form));
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    JSCValue *a = jsc_value_object_get_property(f, "action");
+    char *to = jsc_value_is_string(a) ? jsc_value_to_string(a) : NULL;
+    if (to) to[strcspn(to, "?#")] = 0;
+    g_object_set_data_full(G_OBJECT(page), "form", to, g_free);
+    g_object_unref(a);
+    g_object_unref(f);
+}
+
 static void on_page(WebKitWebExtension *ext, WebKitWebPage *page, gpointer world) {
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     g_signal_connect(page, "console-message-sent", G_CALLBACK(on_console), NULL);
+    g_signal_connect(page, "will-submit-form", G_CALLBACK(on_form), NULL);
     G_GNUC_END_IGNORE_DEPRECATIONS
     g_signal_connect(page, "send-request", G_CALLBACK(on_request), world);
     g_signal_connect(page, "user-message-received", G_CALLBACK(on_page_request), NULL);

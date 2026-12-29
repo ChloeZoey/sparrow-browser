@@ -9,6 +9,7 @@
  * lookups only. */
 
 #include <libsoup/soup.h>
+#include <sys/resource.h>
 
 /* ---------- the helper ---------- */
 
@@ -206,6 +207,8 @@ static gboolean socks_run(GThreadedSocketService *svc, GSocketConnection *c, GOb
     GInputStream *in = g_io_stream_get_input_stream(G_IO_STREAM(c));
     GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(c));
     guint8 b[300];
+    /* whoever connects and says nothing is let go; relay_sockets() lifts the limit */
+    g_socket_set_timeout(g_socket_connection_get_socket(c), 15);
     /* greeting: only user name and password is accepted, and the password is the token */
     if (!read_exact(in, b, 2) || b[0] != 5 || !read_exact(in, b + 2, b[1])) return TRUE;
     gboolean has_auth = FALSE;
@@ -284,6 +287,11 @@ static int doh_proxy_main(const char *url) {
     if (!fgets(line, sizeof line, stdin)) return 2;
     line[strcspn(line, "\r\n")] = 0;
     doh_token = g_strdup(line);
+    struct rlimit files;                /* two per connection: the usual 1024 is soon used up */
+    if (getrlimit(RLIMIT_NOFILE, &files) == 0) {
+        files.rlim_cur = files.rlim_max;
+        setrlimit(RLIMIT_NOFILE, &files);
+    }
     doh_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, doh_entry_free);
     GSocketService *svc = g_threaded_socket_service_new(-1);
     /* only this computer may connect: the listener is on 127.0.0.1 alone */
@@ -327,6 +335,27 @@ static char *dns_provider_url(void) {
 static char *doh_uri;                   /* socks5://... for the engine, while the helper runs */
 static GSubprocess *doh_helper;
 
+static gboolean doh_start(void);
+static void doh_apply(WebKitWebsiteDataManager *dm);
+
+/* Without the helper no site opens, so one that was killed (memory ran out) is started
+ * again; not if it died at once. */
+static void doh_ended(GObject *o, GAsyncResult *r, gpointer d) {
+    static gint64 last;
+    gint64 now = g_get_monotonic_time();
+    g_subprocess_wait_finish(G_SUBPROCESS(o), r, NULL);
+    g_object_unref(o);
+    doh_helper = NULL;
+    if (!B.win || !B.ctx) return;
+    if ((!last || now - last > 10 * G_USEC_PER_SEC) && doh_start()) {
+        doh_apply(webkit_web_context_get_website_data_manager(B.ctx));
+        if (B.pctx) doh_apply(webkit_web_context_get_website_data_manager(B.pctx));
+    } else {
+        status("Encrypted DNS has stopped, so sites cannot be opened. Restart Sparrow.", 60);
+    }
+    last = now;
+}
+
 /* Starts the helper before the engine, so that every page uses it. If it cannot start,
  * browsing goes on with the system's DNS and the user is told. */
 static gboolean doh_start(void) {
@@ -346,8 +375,10 @@ static gboolean doh_start(void) {
         char *line = g_data_input_stream_read_line(from, NULL, NULL, NULL);
         int port = 0;
         if (line && sscanf(line, "PORT %d", &port) == 1 && port > 0) {
+            g_free(doh_uri);
             doh_uri = g_strdup_printf("socks5://sparrow:%s@127.0.0.1:%d", token, port);
             doh_helper = p;
+            g_subprocess_wait_async(p, NULL, doh_ended, NULL);
             ok = TRUE;
         }
         g_free(line);

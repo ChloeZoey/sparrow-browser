@@ -169,11 +169,28 @@ light view shown 10 times
 ### unsaved form
    after Stay and a second Ctrl+W: alive (should still ask)
    'Leave page': DEAD
+### unsaved form at quitting
+   nothing typed, Ctrl+Q: DEAD
+   typed, other tab shown, Ctrl+Q: alive
+   Cancel: alive tabs=2
+   again, Quit: DEAD tabs saved=2
 ### hung page with a second tab
    after closing it: alive page /one - Sparrow tabs=1 page processes=1
    process 157466 used 0 ticks in 2 s
 == s9
 loads of a page whose frame says sparrow-error:retry: 1
+== s10
+opener reads the warning page: tried-refused | Warning: dangerous site - Sparrow
+== s11
+GET form: form got ref=ORDER-77 - Sparrow
+typed '127.0.0.1:8765/getform2?a b' -> form got q=127.0.0.1%3A8765%2Fgetform2%3Fa%20b - Sparrow
+typed 'http://127.0.0.1:8765/getform2?c d' -> form got c%20d - Sparrow
+typed 'u:secret@127.0.0.1:8765/getform2?login' -> form got login - Sparrow
+typed 'LOCALHOST:8765/getform2?caps' -> form got caps - Sparrow
+typed '12:30' -> form got q=12%3A30 - Sparrow
+typed 'and/or' -> form got q=and%2For - Sparrow
+typed 'two words' -> form got q=two%20words - Sparrow
+settings after the damaged line kept: 1 | copy: 1
 == post
 submitted: POSTs=1
 F5, dialog open: POSTs=1

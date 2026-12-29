@@ -63,6 +63,18 @@
     };
     addEventListener('DOMContentLoaded', () => setTimeout(backgrounds, 100));
     addEventListener('load', () => setTimeout(backgrounds, 600));
+    // and for what a script adds later (a look every half second at most, and
+    // no more than a twentieth of the time on pages that never stop changing)
+    let soon = 0, wait = 500;
+    new MutationObserver(changes => {
+      if (soon || !changes.some(c => [...c.addedNodes].some(n => n.nodeType === 1 && n.localName !== 'img'))) return;
+      soon = setTimeout(() => {
+        const t = performance.now();
+        backgrounds();
+        wait = Math.max(500, 20 * (performance.now() - t));
+        soon = 0;
+      }, wait);
+    }).observe(document, { subtree: true, childList: true });
   }
 
   // srcset and <source> would override the src we set.
@@ -72,12 +84,32 @@
     if (p && p.localName === 'picture') p.querySelectorAll('source').forEach(s => s.remove());
   }
 
+  // The engine keeps a loading=lazy picture's first request, made without the "#..." that
+  // lets it through, and uses it for ours too: that one is refused. Ask once more.
+  const lazy = new WeakSet();
+  function again(e) {
+    const img = e.target;
+    if (!img || img.localName !== 'img' || !lazy.has(img)) return;
+    lazy.delete(img);
+    const u = img.getAttribute('src') || '';
+    if (!u.endsWith(OK)) return;
+    e.stopImmediatePropagation();
+    img.removeAttribute('src');
+    img.setAttribute('src', u);
+  }
+  addEventListener('error', again, true);
+
   function load(img, u) {
     waiting.delete(img);
     failed.delete(img);
     delete img.dataset.swSrc;
     img.style.removeProperty('cursor');
     strip(img);
+    if (img.getAttribute('loading') === 'lazy') {
+      img.removeAttribute('loading');
+      lazy.add(img);
+      img.addEventListener('error', again, true);         // in a web component, only here
+    }
     img.setAttribute('src', u.split('#')[0] + OK);
   }
 
@@ -210,7 +242,7 @@
     else { waiting.add(img); later(); }
   }
 
-  new MutationObserver(changes => {
+  const watcher = new MutationObserver(changes => {
     for (const c of changes) {
       if (c.type === 'attributes') {
         const t = c.target;
@@ -220,13 +252,31 @@
       } else {
         for (const n of c.addedNodes) {
           if (n.localName === 'img') see(n);
-          else if (n.querySelectorAll) n.querySelectorAll('img').forEach(see);
+          else if (n.querySelectorAll) { n.querySelectorAll('img').forEach(see); shadows(n); }
         }
       }
     }
-  }).observe(document, { subtree: true, childList: true,
-                         attributes: true,
-                         attributeFilter: ['src', 'srcset', 'alt', 'aria-label', 'title'] });
+  });
+  const WATCH = { subtree: true, childList: true, attributes: true,
+                  attributeFilter: ['src', 'srcset', 'alt', 'aria-label', 'title'] };
+  watcher.observe(document, WATCH);
+
+  // Pictures inside web components: their insides are documents of their own to an observer.
+  const watched = new WeakSet();
+  function shadows(root) {
+    const look = e => {
+      const s = e.shadowRoot;
+      if (!s || watched.has(s)) return;
+      watched.add(s);
+      watcher.observe(s, WATCH);
+      s.querySelectorAll('img').forEach(see);
+      shadows(s);
+    };
+    if (root.shadowRoot !== undefined) look(root);
+    for (const e of root.querySelectorAll('*')) look(e);
+  }
+  addEventListener('DOMContentLoaded', () => shadows(document));
+  addEventListener('load', () => shadows(document));
 
   const held = e => e && e.dataset && e.dataset.swSrc && (e.getAttribute('src') || '').startsWith('data:');
 
@@ -294,7 +344,8 @@
   function aim(e) {
     // the second half of a double click must not reach the page either
     if (last && e.timeStamp - last.time < 600 && inside(last.rect, e.clientX, e.clientY)) return last;
-    const img = held(e.target) ? e.target : under(e.clientX, e.clientY);
+    const at = e.composedPath()[0] || e.target;         // inside a web component too
+    const img = held(at) ? at : under(e.clientX, e.clientY);
     return img ? { img, rect: img.getBoundingClientRect(), time: -1000 } : null;
   }
 

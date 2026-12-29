@@ -213,7 +213,9 @@ static gboolean on_dl_art(GtkWidget *w, cairo_t *cr, gpointer data) {
 static gboolean dm_runs_programs(Dl *d) { return runs_programs(d->name); }
 
 static void dm_describe(Dl *d) {
-    char *got = dl_size(d->received), *all = d->total ? dl_size(d->total) : NULL;
+    /* sent compressed, the size told is smaller than the file: then it is not known */
+    guint64 total = d->total >= d->received ? d->total : 0;
+    char *got = dl_size(d->received), *all = total ? dl_size(total) : NULL;
     char *a, *b, *c;
     double secs = d->state == DL_ACTIVE ? (g_get_monotonic_time() - d->started) / 1e6
                                         : (d->ended - d->started) / 1e6;
@@ -230,11 +232,11 @@ static void dm_describe(Dl *d) {
     g_free(what);
 
     if (d->state == DL_ACTIVE) {
-        if (d->total && d->rate > 1) {
-            char *left = dl_duration((d->total - d->received) / d->rate);
+        if (total && d->rate > 1) {
+            char *left = dl_duration((total - d->received) / d->rate);
             a = g_strdup_printf("Estimated time left:  %s  (%s of %s copied)", left, got, all);
             g_free(left);
-        } else if (d->total) {
+        } else if (total) {
             a = g_strdup_printf("Estimated time left:  working it out...  (%s of %s copied)", got, all);
         } else {
             a = g_strdup_printf("%s copied (the size is not known)", got);
@@ -250,12 +252,8 @@ static void dm_describe(Dl *d) {
         g_free(took);
         g_free(avg);
     } else {
-        a = g_strdup_printf("%s%s%s", d->error ? d->error : "Stopped before the end", "  \xe2\x80\x94  ",
-                            got);
-        char *left = g_strdup_printf("%s received before it stopped", got);
-        g_free(a);
-        a = left;
-        b = g_strdup("");
+        a = g_strdup_printf("%s received before it stopped", got);
+        b = g_strdup(d->error ? d->error : "");
     }
     c = g_strdup_printf("Download to:  %s", shown);
     gtk_label_set_text(GTK_LABEL(d->time), a);
@@ -278,8 +276,8 @@ static void dm_describe(Dl *d) {
     gtk_widget_set_visible(d->remove, !active);
     gtk_widget_queue_draw(d->art);
     if (active) {
-        if (d->total) gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(d->bar),
-                          MIN(1.0, (double)d->received / d->total));
+        if (total) gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(d->bar),
+                       (double)d->received / total);
         else gtk_progress_bar_pulse(GTK_PROGRESS_BAR(d->bar));
     }
 }
@@ -310,8 +308,10 @@ static void dm_summary(void) {
         if (n == 1 && all) title = g_strdup_printf("%d%% of %s Completed", pct, first->name);
         else title = g_strdup_printf("%d download%s running", n, n == 1 ? "" : "s");
         line = g_strdup_printf("%d active, %d finished or stopped. Together %s/sec.", n, total - n, r);
+        char *part = all ? g_strdup_printf(", %d%%", pct) : g_strdup("");
         tip = g_strdup_printf("%d download%s%s - %s/sec. Click to see them.", n, n == 1 ? "" : "s",
-                              all ? g_strdup_printf(", %d%%", pct) : "", r);
+                              part, r);
+        g_free(part);
         g_free(r);
     } else {
         title = g_strdup("Downloads");
@@ -344,6 +344,7 @@ static gboolean dm_tick(gpointer unused) {
             if (d->dl && !d->total) {
                 WebKitURIResponse *res = webkit_download_get_response(d->dl);
                 if (res) d->total = webkit_uri_response_get_content_length(res);
+                if (d->received > d->total) d->total = 0;
             }
         }
         if (DM.win && gtk_widget_get_visible(DM.win)) {
@@ -380,7 +381,7 @@ static Dl *dm_of(GtkWidget *button) { return g_object_get_data(G_OBJECT(button),
 
 static void on_dl_cancel(GtkButton *b, gpointer x) {
     Dl *d = dm_of(GTK_WIDGET(b));
-    if (d->dl) webkit_download_cancel(d->dl);
+    if (d->dl) download_cancel(d->dl);
 }
 
 static void on_dl_open(GtkButton *b, gpointer x) {
@@ -411,7 +412,8 @@ static void on_dl_retry(GtkButton *b, gpointer x) {
     char *url = g_strdup(d->url);
     if (t && t->view && url && is_web(url)) {
         dm_forget(d);
-        webkit_web_view_download_uri(t->view, url);      /* asks again, as any download */
+        t->no_downloads = FALSE;            /* the user asks, not the page */
+        g_object_unref(webkit_web_view_download_uri(t->view, url));     /* asks again, as any download */
     }
     g_free(url);
 }
@@ -558,6 +560,8 @@ static void dm_make_row(Dl *d) {
 static void on_dl_data(WebKitDownload *dl, guint64 n, gpointer data) {
     Dl *d = data;
     d->received += n;
+    /* sent compressed: the stated size is not that of the file, so it is not known */
+    if (d->received > d->total) d->total = 0;
 }
 
 static void dm_add(WebKitDownload *dl, const char *path, const char *name) {
