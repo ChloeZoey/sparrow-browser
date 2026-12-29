@@ -81,6 +81,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif p=='/bad': print('REQ /bad', flush=True); self.send('<title>BAD PAGE LOADED</title>bad')
         elif p=='/links2': self.send('<title>links2</title><body style=margin:0><a href="http://localhost:8765/bad" style="display:block;height:200px;background:#ccc">to bad</a>')
         elif p=='/framer': self.send('<title>framer</title><p>page with a frame</p><iframe src="http://localhost:8765/bad"></iframe>')
+        elif p=='/errlink': print('REQ', p, flush=True); self.send('<title>errlink</title><iframe src=/errframe></iframe>')
+        elif p=='/errframe': self.send('<script>setTimeout(()=>location="sparrow-error:retry",800)</script>')
         elif p=='/evil': self.send('<title>evil</title><body style=margin:0><a href="sparrow-bench:no-jit" style="display:block;height:300px;background:#ccc">free prize</a><script>setTimeout(()=>location="sparrow-bench:system-allocator",800)</script>')
         elif p=='/form': self.send("<title>form</title><input autofocus type=password>")
         elif p.endswith('.js'): self.send('1;',ctype='application/javascript')

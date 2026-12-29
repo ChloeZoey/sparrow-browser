@@ -733,3 +733,19 @@ Final regression after the benchmark change (run alone): identical to the previo
   "Sparrow". Version 0.1.0. Application ID `io.github.ChloeZoey.SparrowBrowser` (desktop file
   and icons renamed; `make install` removes the old `org.sparrow.Browser` files, and
   `make uninstall` removes both). Home page https://github.com/ChloeZoey/sparrow-browser.
+
+## Security review and 0.1.1 (2026-12-28)
+- A focused review of the code web pages can reach: built-in pages, navigation, downloads,
+  programs started, updaters, import, the page extension. Not an independent audit.
+- Fixed, each first shown to work against 0.1.0 with a hostile page (https test sites with a
+  throwaway certificate authority):
+  - `sparrow-error:` links were obeyed from any page or frame: an advert framed in an https site
+    could press "open the unencrypted version" for that site. The links now carry a random key
+    that is good for one error page's address only.
+  - An address with an odd escape (`%zz`, `%FF`, a lone `%`) has no host for GLib's parser, so
+    the dangerous-site check and HTTPS-only let it pass. `clean_host()` now gives GLib only the
+    host part, in the browser and the page extension.
+  - More file types count as able to run programs (.rpm, .apk, .flatpakref, .jnlp and others).
+- The full suite matched the reference apart from the differences tests/README.md lists.
+- Tests: `s6.sh` (needs `s5` run before it) has the odd addresses, the new `s9.sh` a frame that tries the error page's links.
+- The README was split into `docs/`, and shows the icon; the zip includes `docs/`.

@@ -3,7 +3,7 @@
 
 enum { ERR_NOT_FOUND, ERR_CONNECT, ERR_TIMEOUT, ERR_OFFLINE, ERR_CERT, ERR_PORT, ERR_FILE, ERR_OTHER };
 
-static void show_error_page(WebKitWebView *v, const char *uri, int kind, const char *detail,
+static void show_error_page(Tab *t, const char *uri, int kind, const char *detail,
                             gboolean offer_http) {
     char *host = host_of(uri);
     char *shown = g_markup_escape_text(host && *host ? host : uri, -1);
@@ -46,6 +46,18 @@ static void show_error_page(WebKitWebView *v, const char *uri, int kind, const c
         title = "Can't open this page";
         text = "Something went wrong while loading it.";
     }
+    /* Unguessable, and good for this address only: a page, or an advert framed in it, must
+     * not press these buttons (one of them gives up encryption for the whole site). */
+    g_free(t->err_url);
+    g_free(t->err_key);
+    t->err_url = g_strdup(uri);
+    t->err_key = g_uuid_string_random();
+    char *http = offer_http ? g_strdup_printf(
+        "<p class=d>HTTPS-only mode is on, so Sparrow tried the secure address. "
+        "Some old sites have no secure version. You can open this one without "
+        "encryption: what you send and receive can then be read on the way, so do not "
+        "enter passwords or payment details.<br><a class=b href='sparrow-error:%s:http'>Open "
+        "the unencrypted version anyway</a></p>", t->err_key) : g_strdup("");
     char *bird = sparrow_svg(64);       /* the same bird as the icon */
     char *html = g_strdup_printf(
         "<!doctype html><meta charset=utf-8><title>Can't open page</title>"
@@ -58,15 +70,12 @@ static void show_error_page(WebKitWebView *v, const char *uri, int kind, const c
         "@media(prefers-color-scheme:dark){:root{color-scheme:dark}"
         "body{background:#1b1d1f;color:#d6d3cd}.d{color:#999}}</style>"
         "%s<h2>%s</h2><p class=host>%s</p><p>%s</p>%s%s%s"
-        "<p><a class='b main' href='sparrow-error:retry'>Try again</a>"
-        "<a class=b href='sparrow-error:back'>Go back</a></p>%s",
+        "<p><a class='b main' href='sparrow-error:%s:retry'>Try again</a>"
+        "<a class=b href='sparrow-error:%s:back'>Go back</a></p>%s",
         bird, title, shown, text, *extra ? "<p class=d>" : "", extra, *extra ? "</p>" : "",
-        offer_http ? "<p class=d>HTTPS-only mode is on, so Sparrow tried the secure address. "
-            "Some old sites have no secure version. You can open this one without "
-            "encryption: what you send and receive can then be read on the way, so do not "
-            "enter passwords or payment details.<br><a class=b href='sparrow-error:http'>Open "
-            "the unencrypted version anyway</a></p>" : "");
-    webkit_web_view_load_alternate_html(v, html, uri, uri);
+        t->err_key, t->err_key, http);
+    webkit_web_view_load_alternate_html(t->view, html, uri, uri);
+    g_free(http);
     g_free(html);
     g_free(bird);
     g_free(extra);
@@ -98,14 +107,14 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, const char 
     gboolean offer = g_str_has_prefix(uri, "https:") && secure_only_for(host) &&
                      (kind == ERR_CONNECT || kind == ERR_TIMEOUT || kind == ERR_OTHER);
     g_free(host);
-    show_error_page(v, uri, kind, kind == ERR_OTHER || kind == ERR_CONNECT ? m : NULL, offer);
+    show_error_page(t, uri, kind, kind == ERR_OTHER || kind == ERR_CONNECT ? m : NULL, offer);
     return TRUE;
 }
 
 static gboolean on_load_failed_tls(WebKitWebView *v, const char *uri, GTlsCertificate *c,
                                    GTlsCertificateFlags errors, Tab *t) {
     if (!is_web(uri)) return FALSE;
-    show_error_page(v, uri, ERR_CERT, errors & G_TLS_CERTIFICATE_EXPIRED
+    show_error_page(t, uri, ERR_CERT, errors & G_TLS_CERTIFICATE_EXPIRED
         ? "The certificate has expired." : errors & G_TLS_CERTIFICATE_BAD_IDENTITY
         ? "The certificate is for a different site." : errors & G_TLS_CERTIFICATE_UNKNOWN_CA
         ? "The certificate was issued by an authority Sparrow does not know."
@@ -115,6 +124,10 @@ static gboolean on_load_failed_tls(WebKitWebView *v, const char *uri, GTlsCertif
 
 /* The links on the page above. */
 static gboolean error_link(Tab *t, const char *what) {
+    size_t n = t->err_key ? strlen(t->err_key) : 0;
+    if (!n || strncmp(what, t->err_key, n) != 0 || what[n] != ':' ||
+        g_strcmp0(t->uri, t->err_url) != 0) return TRUE;       /* not from that page */
+    what += n + 1;
     if (g_str_equal(what, "http")) {
         /* the user's own decision, for this site and this session only */
         char *host = host_of(t->uri);

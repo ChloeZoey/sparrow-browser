@@ -84,10 +84,20 @@ static void clean_set_off(const char *hosts) {
     clean_off = g_strsplit(hosts ? hosts : "", "\n", -1);
 }
 
+/* The host of an address. GLib refuses a whole address for one odd escape such as "%zz" or
+ * "%FF" anywhere in it, which the engine opens all the same: a listed site or an http one
+ * then passed unchecked. So for web addresses GLib is given only "scheme://host:port". */
 static char *clean_host(const char *uri) {
-    char *host = NULL;
-    if (uri) g_uri_split(uri, G_URI_FLAGS_PARSE_RELAXED, NULL, NULL, &host, NULL,
-                         NULL, NULL, NULL, NULL);
+    char *host = NULL, *less = NULL;
+    if (!uri) return NULL;
+    if (g_ascii_strncasecmp(uri, "http://", 7) == 0 || g_ascii_strncasecmp(uri, "https://", 8) == 0) {
+        const char *from = strstr(uri, "://") + 3, *end = from + strcspn(from, "/\\?#");
+        for (const char *c = from; c < end; c++) if (*c == '@') from = c + 1;
+        less = g_strdup_printf("http://%.*s/", (int)(end - from), from);
+    }
+    g_uri_split(less ? less : uri, G_URI_FLAGS_PARSE_RELAXED, NULL, NULL, &host, NULL,
+                NULL, NULL, NULL, NULL);
+    g_free(less);
     return host;
 }
 

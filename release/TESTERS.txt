@@ -1,4 +1,4 @@
-Sparrow Browser 0.1.0: a web browser for very small computers (test version)
+Sparrow Browser 0.1.1: a web browser for very small computers (test version)
 https://github.com/ChloeZoey/sparrow-browser
 
 INSTALL

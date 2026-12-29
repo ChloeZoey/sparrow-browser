@@ -107,6 +107,7 @@ struct Tab {
     gboolean custom_on;         /* the user's own block lists are installed */
     char *warn_url, *warn_key;  /* the address a warning page is about */
     char *warn_from;            /* the page the user was on before it */
+    char *err_url, *err_key;    /* the same for the page shown when loading failed */
     char *asked;                /* address Sparrow itself last told the view to open */
     char *pending;              /* address a navigation is about to load (see on_load) */
     gint64 used;
@@ -405,12 +406,8 @@ static char *cfg_str(const char *key, const char *def) {
 }
 
 static char *host_of(const char *uri) {
-    if (!uri) return NULL;
-    GUri *u = g_uri_parse(uri, G_URI_FLAGS_NONE, NULL);
-    if (!u) return NULL;
-    const char *h = g_uri_get_host(u);
-    char *r = (h && *h) ? g_ascii_strdown(h, -1) : NULL;
-    g_uri_unref(u);
+    char *h = clean_host(uri), *r = (h && *h) ? g_ascii_strdown(h, -1) : NULL;
+    g_free(h);
     return r;
 }
 
@@ -886,7 +883,7 @@ static void bench_page(GString *s);
 /* sparrow:about: what Sparrow is, what it runs on (worth copying into a problem report),
  * where it keeps its data, and whose work it uses. */
 #ifndef SPARROW_VERSION
-#define SPARROW_VERSION "0.1.0"
+#define SPARROW_VERSION "0.1.1"
 #endif
 
 static void about_row(GString *s, const char *name, const char *value) {
@@ -2503,6 +2500,8 @@ static void tab_destroy(Tab *t) {
     g_free(t->warn_url);
     g_free(t->warn_key);
     g_free(t->warn_from);
+    g_free(t->err_url);
+    g_free(t->err_key);
     g_free(t->asked);
     g_free(t->pending);
     g_free(t);
@@ -2611,7 +2610,10 @@ static gboolean restore_session(gboolean load) {
 /* Files that can run programs when opened. */
 static gboolean runs_programs(const char *name) {
     static const char *const ext[] = { ".desktop", ".sh", ".run", ".bin", ".deb", ".appimage",
-        ".py", ".pl", ".rb", ".jar", ".exe", ".bat", ".msi", ".service", NULL };
+        ".py", ".pl", ".rb", ".jar", ".exe", ".bat", ".msi", ".service", ".rpm", ".apk",
+        ".flatpak", ".flatpakref", ".flatpakrepo", ".snap", ".jnlp", ".com", ".cmd", ".scr",
+        ".pif", ".lnk", ".vbs", ".ps1", ".bash", ".zsh", ".ksh", ".csh", ".fish", ".pyw",
+        ".pyz", ".elf", NULL };
     char *low = g_ascii_strdown(name, -1);
     gboolean found = FALSE;
     for (int i = 0; ext[i]; i++) found |= g_str_has_suffix(low, ext[i]);

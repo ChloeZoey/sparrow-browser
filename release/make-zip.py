@@ -8,7 +8,7 @@ project = os.path.dirname(release)
 # compiled afresh every time, so the program can never be older than the sources beside it
 subprocess.run([os.path.join(release, "build-prebuilt.sh")], check=True)
 
-wanted = ["*.c", "*.h", "*.js", "Makefile", "sparrow.desktop", "README.md",
+wanted = ["*.c", "*.h", "*.js", "Makefile", "sparrow.desktop", "README.md", "docs/*.md",
           "icons/**/*", "light/**/*", "filters/**/*", "portal/*.tsv",
           "tools/make-filters.py", "tools/make-portal.py", "tools/get-ytdlp.py",
           "tools/userdata.py", "tools/sparrow-launcher.sh", "LICENSE"]

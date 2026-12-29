@@ -153,6 +153,10 @@ light view shown 10 times
    http://login.bad.sparrow-qa-nonexistent-zz.com/ -> Warning: dangerous site - Spar
    http://sparrow-qa-nonexistent-zz.com/ -> http://sparrow-qa-nonexistent-
    http://www.sparrow-qa-nonexistent-zz.com/ -> http://www.sparrow-qa-nonexist
+   http://evil.test/%zz -> Warning: dangerous site - Spar
+   http://evil.test/?q=100% -> Warning: dangerous site - Spar
+   http://evil.test/%FF -> Warning: dangerous site - Spar
+   http://a%FF@evil.test/ -> Warning: dangerous site - Spar
 == s8
 ### alert loop
    after closing three: alerts done - Sparrow alive
@@ -168,6 +172,8 @@ light view shown 10 times
 ### hung page with a second tab
    after closing it: alive page /one - Sparrow tabs=1 page processes=1
    process 157466 used 0 ticks in 2 s
+== s9
+loads of a page whose frame says sparrow-error:retry: 1
 == post
 submitted: POSTs=1
 F5, dialog open: POSTs=1

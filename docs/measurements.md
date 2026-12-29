@@ -1,0 +1,89 @@
+# What was measured
+
+[Back to the README](../README.md)
+
+On a fast 64-bit Debian 13 virtual machine with WebKitGTK 2.54, one page open, memory of
+all browser processes (PSS) 8 seconds after the page's title appeared, median of three starts
+(`tests/perf.sh`, December 2026), compared with the same program running the engine at its
+default settings without blocking (`--no-tuning`):
+
+| Page               | Sparrow | Engine defaults |
+|--------------------|---------|-----------------|
+| Blank              | 136 MB  | 239 MB          |
+| Wikipedia article  | 245 MB  | 374 MB          |
+| BBC News           | 321 MB  | 436 MB          |
+| Guardian front     | 305 MB  | 437 MB          |
+| Mastodon (explore) | 372 MB  | 538 MB          |
+| YouTube home       | 299 MB  | 426 MB          |
+
+The window also appeared sooner (about 95 ms against 160 ms) and every page's title 100-170 ms
+sooner. YouTube's home page goes on loading after its title appears; these figures are from
+8 seconds after it.
+
+Sites change daily, so expect different numbers. The network of the earlier measurements
+blocked some ad servers by DNS, so the figures do not isolate the ad blocker's share.
+The cookie/popup list added roughly 5-25 MB per page.
+
+Single news articles, imitating a 768 MB machine on one processor core (median
+of 3; memory in MB / processor seconds to load):
+
+| Page | Default | Simple view | Other sites' scripts blocked |
+|---|---|---|---|
+| Wikipedia article | 300 / 3.2 | 252 / 1.9 | 303 / 3.3 |
+| BBC News article | 328 / 5.2 | 230 / 1.2 | 226 / 1.3 |
+| Guardian article | 294 / 2.1 | 244 / 1.3 | 235 / 1.4 |
+
+Both articles still rendered fully with other sites' scripts blocked. Many big
+sites load their own code from a second domain, which that option also blocks,
+so some menus or buttons may stop working.
+
+Tried and left out because they measured no saving: turning off audio/video,
+background workers or link preloading, and a "use more memory to save processor
+time" engine mode.
+
+Under a hard memory limit with no swap, the sites above opened one after another in one tab:
+
+- **Earlier measurement:** at 700 MB all loaded; at 512 MB all except YouTube, whose page ran
+  out of memory (the browser kept running when only the page process was killed). With the
+  simple view, YouTube search and a video page worked under the same limit.
+- **December 2026** (`tests/memlimit.sh`, Wikipedia, BBC News, Guardian, Mastodon, YouTube):
+  at 512 MB all loaded; at 384 MB Mastodon's page ran out of memory in every run, and YouTube
+  still loaded after it.
+
+The limit covers the browser alone. A real machine also has to fit the system
+and desktop, so plan on swap or zram.
+
+## The memory and CPU pass
+
+Measured with a heavy test page plus Wikipedia open, then idle, repeating each variant:
+
+| Tried | Result |
+|---|---|
+| Toolkit GL off and EGL driver list hidden | **kept**: browser window process 70-72 MB down to 49-54 MB (-17 to -22 MB); page and network processes unchanged |
+| JavaScript engine options (RAM size, heap growth, one GC thread, no concurrent GC, no DFG tier) | no change beyond run-to-run noise; not used |
+| malloc settings (one arena, trim thresholds) | no change; not used (the optional system-allocator saver stays as it was) |
+| Compiler flags: `-O2`, `-flto`, `-fno-plt`, stripping | the program differs by 6-40 KB of file that is not resident; `-Os` kept |
+| Fourteen engine switches (encrypted media, media source, WebRTC, local database, DNS prefetch, quirks, canvas acceleration, text-area resizing, hyperlink auditing, XSS auditor, frame flattening ...) switched off | page process 83-85 MB with every one of them: unused engine features cost nothing; none used |
+| Intelligent tracking prevention off | network process 37 MB either way (about 1 MB); not worth the lost protection |
+| Dropping the 91,000 rules that block a plain domain (10 rule files down to 1) | page process 83 down to 78 MB, but most of the blocking is lost: rejected |
+| Idle: window 0.0 % processor, network 0.0 %, page 0-0.3 %, 2-4 wakeups a second | nothing to trim |
+
+One small page costs about 75 MB in its page process with blocking off and about 83 MB with
+it on; the engine itself is most of that. Small changes: the total RAM figure is read once,
+not every five seconds.
+
+A second pass (December 2026) measured each start the same way with `tests/perf.sh`: time to
+the window and the first page, processor time, and memory of every process, median of five
+starts, on local pages (blank, a news-like page, a page whose script builds much data) and on
+Wikipedia, BBC News and lite.cnn.com. The rows above were measured with huge pages on, which
+can hide differences smaller than 2 MB a process.
+
+| Tried | Result |
+|---|---|
+| No huge memory pages, in every process | **kept for the window and network process**: 41-49 MB less in all on every page, the same processor time on real sites, but the data-building script ran 55% longer |
+| ... and page processes take them back above 2 GB of memory | **kept**: 30-40 MB less than the system default, scripts as fast as before |
+| The same under a hard memory limit, no swap (512 MB, 384 MB) | 45 MB less while there is room; near the limit the system breaks huge pages up itself and the gap closes. The same pages loaded (and the same one ran out at 384 MB) either way |
+| Starting the first page's process while the window is built | rejected: on a fast computer the page came 20-30 ms sooner, but the window always appeared 25-80 ms later, and on a throttled one both were later |
+| A full garbage collection of a page's scripts once it is quiet | rejected: 0-10 MB back, usually 1-3 MB, through an engine function that is not public |
+| The system memory allocator option, measured again | 5-16 MB less on blank, news-like and Wikipedia pages, 12 MB more on BBC News, 163 MB more on the data-building page, 10-40% more processor time everywhere: it stays an option, off, and its description says so |
+| Building the window (15 ms widgets, 17 ms showing them), loading block lists (25 ms), the danger lists (0.5 MB of memory) | ordinary costs; nothing to gain |
