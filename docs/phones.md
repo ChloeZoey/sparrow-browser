@@ -39,5 +39,6 @@ compositors tried.
 
 What has and has not been tried is in [QA.md](../QA.md): the layout was tested on phone-sized virtual
 screens, at scale 1 and 2, and the program was built and run on Alpine's own libraries
-(musl); it has not been run on a real phone, with a touch screen or an on-screen keyboard,
-or on an ARM processor.
+(musl); it has not been run on a real phone, or with a touch screen or an on-screen keyboard.
+On ARM it has only been run on Raspberry Pi OS, in an emulated computer
+([Raspberry Pi and other ARM boards](raspberry-pi.md)).

@@ -11,6 +11,7 @@ typedef struct {
     double rate;                    /* bytes per second, smoothed */
     gint64 started, ended;
     int state;
+    gboolean priv;                  /* from a private tab */
     GtkWidget *row, *art, *bar, *title, *time, *where, *speed;
     GtkWidget *open, *folder, *cancel, *retry, *remove;
 } Dl;
@@ -411,9 +412,17 @@ static void on_dl_retry(GtkButton *b, gpointer x) {
     Tab *t = current_tab();
     char *url = g_strdup(d->url);
     if (t && t->view && url && is_web(url)) {
+        gboolean priv = d->priv;
         dm_forget(d);
-        t->no_downloads = FALSE;            /* the user asks, not the page */
-        g_object_unref(webkit_web_view_download_uri(t->view, url));     /* asks again, as any download */
+        /* with the cookies it was asked for with: private and normal tabs do not mix */
+        for (GList *l = B.tabs; t->priv != priv && l; l = l->next)
+            if (((Tab *)l->data)->view && ((Tab *)l->data)->priv == priv) t = l->data;
+        if (t->priv != priv) {
+            g_object_unref(webkit_web_context_download_uri(priv ? private_context() : B.ctx, url));
+        } else {
+            t->no_downloads = FALSE;        /* the user asks, not the page */
+            g_object_unref(webkit_web_view_download_uri(t->view, url)); /* asks again, as any download */
+        }
     }
     g_free(url);
 }
@@ -574,6 +583,7 @@ static void dm_add(WebKitDownload *dl, const char *path, const char *name) {
     d->host = g_strdup(host && *host ? host : "this page");
     d->url = g_strdup(asked);
     g_free(host);
+    d->priv = g_object_get_data(G_OBJECT(dl), "private") != NULL;
     d->started = g_get_monotonic_time();
     d->state = DL_ACTIVE;
     g_object_set_data(G_OBJECT(dl), "dm", d);

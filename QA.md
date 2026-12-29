@@ -780,3 +780,42 @@ downloads, performance. Findings were reproduced before they were fixed. Not an 
   modes; "Try again" after a failed POST loses the form; popups follow their opener's site settings;
   two Sparrows without a session bus share one profile; bookmark import stops at 5,000; a frame from another port or subdomain of the
   same site is fetched although it shows a button.
+
+## Raspberry Pi, and a second review round for 0.1.3 (2026-12-29)
+Raspberry Pi OS 13 (64-bit and 32-bit) in QEMU, see docs/raspberry-pi.md and tests/raspberry-pi/.
+Then three areas gone through separately again: the browser core, the helpers and installer, the
+windows. Findings were reproduced before they were fixed. Not an independent audit.
+- **ARM.** 0.1.2 did not install on 32-bit Raspberry Pi OS (GTK's package has another name there).
+  The zip now has a ready-made 64-bit ARM program. The system check warns about an old web engine.
+- **Browsing stopped for good.** A damaged cookie file (power cut) crashed the engine's network
+  process at every start (`s15.sh`).
+- **Block lists.** Closing Sparrow while they were prepared lost all of it, and a compiled part cut
+  short was never made again (`s14.sh`). Incomplete downloads were taken into use; one rule could
+  keep the compiler busy for minutes.
+- **Security and privacy.** Popups had the engine's settings instead of Sparrow's (WebGL, camera and
+  audio interfaces, user agent). At start-up the names of the search engine, start page and
+  bookmarks went to the system's DNS although encrypted DNS was on; a DNS helper that died twice
+  left its port to any local program. "Try again" on a private download used the normal cookies.
+  Titles and download names could turn their text around or add lines to Sparrow's own questions.
+  The program is built with stack and library-call checks on every system.
+- **Data.** Exports lacked local storage and databases; an import cut short was not finished, and a
+  second one replaced the only copy of the original settings (`s15.sh`).
+- **Lost work.** Typed text in popups, or after "Stay open"; the answer to a sent form; the rest of a
+  page being printed when its tab was closed or unloaded (`s16.sh`); "Test this computer" dropped
+  typed text in every tab. Quitting during a print now asks.
+- **Being ended by the system** (logging out, shutting down) is a normal exit: "clear the cache on
+  closing" is carried out, and the graphics card setting is not mistaken for a crash.
+- **Installer.** On a Debian without sudo no package could be installed (root's PATH was missing).
+- **Interface.** "Update block lists now" stayed grey when Settings was opened while the lists were
+  being prepared. The first-launch screens work by keyboard and fit a phone; Optimize leaves no trace
+  in "Reopen closed tab" and says when nothing could be loaded; most options keep the page cache.
+  A video player that cannot be started is no longer blamed on yt-dlp.
+- The full suite matched the reference on Debian 13 and on Debian 12's libraries, apart from the
+  differences tests/README.md lists; `windows.sh`, `about.sh`, `settings.sh` (800x600) and `phone.sh`
+  (360x720) passed on Debian 13; `t2 t4 s10 s12`-`s16` on Alpine 3.25. The final
+  zip installed on a fresh emulated Raspberry Pi OS (64-bit, 1 GB) and opened sparrow:about and a
+  long Wikipedia article. Not run on real boards or phones.
+- Known and left: pictures preloaded by script in the click-to-load modes; "Try again" after a failed
+  POST loses the form; popups follow their opener's site settings; a frame from another port or
+  subdomain is fetched although it shows a button; a hard kill within 30 seconds of starting with the
+  graphics card on still counts as a crash; a file: bookmark is not taken back by an import.

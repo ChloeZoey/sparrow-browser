@@ -20,7 +20,7 @@ missing_libs
 [ -z "$MISSING" ] && exec "$BIN" "$@"
 # Not where expected. The system may keep them elsewhere: ask the loader before complaining.
 if [ -z "$SPARROW_LIBDIRS" ] && command -v ldd >/dev/null 2>&1; then
-    out=$(ldd "$BIN" 2>/dev/null)
+    out=$(ldd "$BIN" 2>/dev/null) || out=           # musl's says so only by failing
     case $out in *"not found"*|"") ;; *) exec "$BIN" "$@" ;; esac
 fi
 
@@ -41,16 +41,15 @@ for m in $MISSING; do
         alpine:webkit) PKGS="$PKGS webkit2gtk-4.1" ;;
         alpine:gtk)    PKGS="$PKGS gtk+3.0" ;;
         alpine:soup)   PKGS="$PKGS libsoup3" ;;
-        *:webkit)      PKGS="$PKGS libwebkit2gtk-4.1-0" ;;
-        *:gtk)         PKGS="$PKGS libgtk-3-0" ;;
-        *:soup)        PKGS="$PKGS libsoup-3.0-0" ;;
+        # it needs the other two, whose own names differ between Debian versions
+        *)             PKGS=" libwebkit2gtk-4.1-0" ;;
     esac
 done
 PKGS=${PKGS# }
 case $family in
     fedora) ROOT="dnf install -y $PKGS"; ASK="dnf install $PKGS" ;;
     alpine) ROOT="apk add $PKGS"; ASK="apk add $PKGS" ;;
-    debian) ROOT="export DEBIAN_FRONTEND=noninteractive; apt-get update; apt-get install -y $PKGS"
+    debian) ROOT="export DEBIAN_FRONTEND=noninteractive; apt-get update; apt-get -o DPkg::Lock::Timeout=300 install -y $PKGS"
             ASK="apt-get update; apt-get install $PKGS" ;;
     *)      ROOT=; ASK= ;;
 esac
@@ -83,7 +82,7 @@ Install them now? You will be asked for your password."
 in_terminal() {
     if command -v sudo >/dev/null 2>&1; then run="sudo sh -c '$ASK'"
     elif command -v doas >/dev/null 2>&1; then run="doas sh -c '$ASK'"     # postmarketOS, Alpine
-    else run="su -c '$ASK'"; fi
+    else run="su -l -c '$ASK'"; fi          # -l: with the user's PATH, dpkg refuses to install
     script="echo '$SAY'; echo; echo 'Running: $ASK'; echo; $run; echo; echo 'Press Enter to close.'; read x"
     if [ -t 0 ]; then sh -c "$run"; return; fi
     for t in "x-terminal-emulator -e" "gnome-terminal --wait --" "ptyxis --" "konsole -e" \

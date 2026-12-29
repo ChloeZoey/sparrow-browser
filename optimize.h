@@ -39,6 +39,9 @@ static struct {
     Tab *tab;                   /* the site being loaded now */
     GHashTable *before;         /* names with cookies or site data before the run */
     int loaded;
+    guint run;                  /* tells the answers for a cancelled run from the current one's */
+    gint64 lists_from;          /* when the lists were asked for */
+    const char *problem;        /* why no sites were loaded */
     gboolean done_lists, done_cache;
     gboolean quiet;             /* run by the idle scheduler: no window */
     gboolean aborted;           /* a background run stopped because someone came back */
@@ -104,33 +107,54 @@ static void opt_build_queue(void) {
 
 static void opt_next_phase(void);
 
+typedef struct { GHashTable *before; GList *all; guint run; } OptClean;
+
+static void opt_clean_end(OptClean *c) {
+    gboolean go_on = c->run == OPT.run;         /* not after a cancelled run */
+    g_list_free_full(c->all, (GDestroyNotify)webkit_website_data_unref);     /* kept until now */
+    g_hash_table_unref(c->before);
+    g_free(c);
+    if (go_on) opt_next_phase();
+}
+
 static void opt_cleaned(GObject *o, GAsyncResult *r, gpointer d) {
     webkit_website_data_manager_remove_finish(WEBKIT_WEBSITE_DATA_MANAGER(o), r, NULL);
-    g_list_free_full(d, (GDestroyNotify)webkit_website_data_unref);     /* kept until now */
-    opt_next_phase();
+    opt_clean_end(d);
+}
+
+static void opt_after_fetch(GObject *o, GAsyncResult *r, gpointer d) {
+    OptClean *c = d;
+    c->all = webkit_website_data_manager_fetch_finish(WEBKIT_WEBSITE_DATA_MANAGER(o), r, NULL);
+    GList *remove = NULL;
+    for (GList *l = c->all; l; l = l->next) {
+        const char *name = webkit_website_data_get_name(l->data);
+        if (name && !g_hash_table_contains(c->before, name)) remove = g_list_prepend(remove, l->data);
+    }
+    if (remove) {
+        webkit_website_data_manager_remove(WEBKIT_WEBSITE_DATA_MANAGER(o),
+            WEBKIT_WEBSITE_DATA_COOKIES | STORE_DATA, remove, NULL, opt_cleaned, c);
+        g_list_free(remove);            /* the records themselves stay in "all" */
+    } else {
+        opt_clean_end(c);
+    }
 }
 
 /* Removes the cookies and site data that appeared during the run for the sites it
  * visited; the downloaded files stay. */
-static void opt_after_fetch(GObject *o, GAsyncResult *r, gpointer d) {
-    GList *all = webkit_website_data_manager_fetch_finish(WEBKIT_WEBSITE_DATA_MANAGER(o), r, NULL);
-    GList *remove = NULL;
-    for (GList *l = all; l; l = l->next) {
-        const char *name = webkit_website_data_get_name(l->data);
-        if (name && !g_hash_table_contains(OPT.before, name)) remove = g_list_prepend(remove, l->data);
-    }
-    if (remove) {
-        webkit_website_data_manager_remove(WEBKIT_WEBSITE_DATA_MANAGER(o),
-            WEBKIT_WEBSITE_DATA_COOKIES | STORE_DATA, remove, NULL, opt_cleaned, all);
-        g_list_free(remove);            /* the records themselves stay in "all" */
-    } else {
-        g_list_free_full(all, (GDestroyNotify)webkit_website_data_unref);
-        opt_next_phase();
-    }
+static void opt_clean(void) {
+    OptClean *c = g_new0(OptClean, 1);
+    c->before = g_hash_table_ref(OPT.before);
+    c->run = OPT.run;
+    webkit_website_data_manager_fetch(webkit_web_context_get_website_data_manager(B.ctx),
+        WEBKIT_WEBSITE_DATA_COOKIES | STORE_DATA, NULL, opt_after_fetch, c);
 }
 
 static void opt_before_fetch(GObject *o, GAsyncResult *r, gpointer d) {
     GList *all = webkit_website_data_manager_fetch_finish(WEBKIT_WEBSITE_DATA_MANAGER(o), r, NULL);
+    if (GPOINTER_TO_UINT(d) != OPT.run) {       /* cancelled meanwhile */
+        g_list_free_full(all, (GDestroyNotify)webkit_website_data_unref);
+        return;
+    }
     if (OPT.before) g_hash_table_unref(OPT.before);
     OPT.before = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     for (GList *l = all; l; l = l->next) {
@@ -173,7 +197,7 @@ static gboolean opt_tick(gpointer d) {
             /* a few seconds after the load ends, for what the page fetches by itself */
             gboolean settled = OPT.finished_load && now - OPT.finished_load > 4 * G_USEC_PER_SEC;
             if (settled || now - OPT.site_began > 40 * G_USEC_PER_SEC) {
-                if (settled) OPT.loaded++;
+                if (settled && !OPT.tab->err_url) OPT.loaded++;
                 tab_close(OPT.tab, FALSE);
                 OPT.tab = NULL;
             }
@@ -184,8 +208,7 @@ static gboolean opt_tick(gpointer d) {
             OPT.timer = 0;
             OPT.phase = OPT_IDLE;
             opt_say("Removing the cookies the sites set during this...", -1);
-            webkit_website_data_manager_fetch(webkit_web_context_get_website_data_manager(B.ctx),
-                WEBKIT_WEBSITE_DATA_COOKIES | STORE_DATA, NULL, opt_after_fetch, NULL);
+            opt_clean();
             return G_SOURCE_REMOVE;
         }
         char *url = g_ptr_array_steal_index(OPT.queue, 0);
@@ -198,7 +221,11 @@ static gboolean opt_tick(gpointer d) {
         OPT.finished_load = 0;
         OPT.site_began = now;
         OPT.tab = tab_new(url, FALSE);
-        if (OPT.tab) tab_load(OPT.tab);         /* a tab in the background waits to be looked at */
+        if (OPT.tab) {
+            OPT.tab->ahead = TRUE;
+            save_session();                     /* without it */
+            tab_load(OPT.tab);                  /* a tab in the background waits to be looked at */
+        }
         g_free(url);
     }
     return G_SOURCE_CONTINUE;
@@ -209,7 +236,7 @@ static void opt_finish(const char *message) {
     if (OPT.quiet) {
         g_printerr("sparrow: page cache refresh ended (%d sites loaded%s)\n", OPT.loaded,
                    OPT.aborted ? ", stopped early" : "");
-        if (!OPT.aborted) state_set_time("cache-refreshed", g_get_real_time() / G_USEC_PER_SEC);
+        if (!OPT.aborted && OPT.loaded) state_set_time("cache-refreshed", g_get_real_time() / G_USEC_PER_SEC);
     }
     OPT.quiet = FALSE;
     state_set_time("optimized", g_get_real_time() / G_USEC_PER_SEC);
@@ -220,10 +247,16 @@ static void opt_finish(const char *message) {
     }
 }
 
+/* Said before the rest if the first step was asked for and failed. */
+static const char *opt_lists_result(void) {
+    return OPT.done_lists && state_time("lists-updated") < OPT.lists_from
+        ? "The block lists could not be updated; the old ones stay in use. " : "";
+}
+
 static void opt_cache_numbers(gpointer d) {
-    char *msg = g_strdup_printf("Done. %d sites were loaded; the page cache holds %.0f MB now. "
-                                "Sites you open again may load a little faster.",
-                                OPT.loaded, Store.cache_total / 1048576.0);
+    char *msg = g_strdup_printf("%sDone: %d of %u sites were loaded; the page cache holds %.0f MB now. "
+                                "Sites you open again may load a little faster.", opt_lists_result(),
+                                OPT.loaded, OPT.total, Store.cache_total / 1048576.0);
     opt_finish(msg);
     g_free(msg);
 }
@@ -237,6 +270,7 @@ static void opt_next_phase(void) {
         OPT.done_lists = TRUE;
         OPT.phase = OPT_LISTS;
         OPT.began = g_get_monotonic_time();
+        OPT.lists_from = g_get_real_time() / G_USEC_PER_SEC;
         B.quiet_update = FALSE;
         update_lists();
         refresh_custom_lists();
@@ -246,17 +280,15 @@ static void opt_next_phase(void) {
     }
     if (cache && !OPT.done_cache) {
         OPT.done_cache = TRUE;
-        const char *why = opt_cache_problem();
-        if (why) {
-            opt_say(why, 0);
-        } else {
+        OPT.problem = opt_cache_problem();
+        if (!OPT.problem) {
             opt_build_queue();
             OPT.loaded = 0;
             OPT.phase = OPT_CACHE;          /* loading starts when the first look at stored data is in */
             if (OPT.before) g_hash_table_unref(OPT.before);
             OPT.before = NULL;
             webkit_website_data_manager_fetch(webkit_web_context_get_website_data_manager(B.ctx),
-                WEBKIT_WEBSITE_DATA_COOKIES | STORE_DATA, NULL, opt_before_fetch, NULL);
+                WEBKIT_WEBSITE_DATA_COOKIES | STORE_DATA, NULL, opt_before_fetch, GUINT_TO_POINTER(OPT.run));
             OPT.timer = g_timeout_add(500, opt_tick, NULL);
             return;
         }
@@ -268,8 +300,14 @@ static void opt_next_phase(void) {
         if (BM.start) gtk_button_clicked(GTK_BUTTON(BM.start));
         return;
     }
-    if (cache && OPT.loaded) store_refresh(opt_cache_numbers, NULL);
-    else opt_finish("Done.");
+    if (cache && OPT.loaded) {
+        store_refresh(opt_cache_numbers, NULL);
+        return;
+    }
+    char *msg = g_strconcat(opt_lists_result(), !cache ? "Done." : OPT.problem ? OPT.problem
+        : "None of the sites could be loaded. Is this computer connected to the internet?", NULL);
+    opt_finish(msg);
+    g_free(msg);
 }
 
 static void opt_start(GtkButton *b, gpointer d) {
@@ -283,10 +321,12 @@ static void opt_start(GtkButton *b, gpointer d) {
     gtk_widget_set_sensitive(OPT.c_test, FALSE);
     OPT.phase = OPT_IDLE;
     OPT.done_lists = OPT.done_cache = FALSE;
+    OPT.loaded = 0;
     opt_next_phase();
 }
 
 static void opt_closed(GtkWidget *w, gpointer d) {
+    gboolean visited = OPT.phase == OPT_CACHE && OPT.before;    /* cancelled half way */
     OPT.window = NULL;
     OPT.start = NULL;
     OPT.phase = OPT_IDLE;
@@ -294,6 +334,8 @@ static void opt_closed(GtkWidget *w, gpointer d) {
     OPT.timer = 0;
     if (OPT.tab && g_list_find(B.tabs, OPT.tab)) tab_close(OPT.tab, FALSE);
     OPT.tab = NULL;
+    OPT.run++;
+    if (visited && B.win && !gtk_widget_in_destruction(B.win)) opt_clean();
 }
 
 static void show_optimize_window(void) {
@@ -340,9 +382,10 @@ static void show_optimize_window(void) {
     OPT.c_test = gtk_check_button_new_with_label("Test which settings suit this computer");
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(OPT.c_test), FALSE);
     gtk_box_pack_start(GTK_BOX(box), OPT.c_test, FALSE, FALSE, 0);
+    int minutes = estimate_total(FALSE, FALSE);
     char *test_note = g_strdup_printf("Loads real sites with each memory, graphics card and thread setting and reports what "
-        "helps; about %d minute(s), more on a slow computer. It opens in its own window and "
-        "starts at once.", estimate_total(FALSE, FALSE));
+        "helps; about %d minute%s, more on a slow computer. It opens in its own window and "
+        "starts at once.", minutes, minutes == 1 ? "" : "s");
     gtk_box_pack_start(GTK_BOX(box), note(test_note), FALSE, FALSE, 0);
     g_free(test_note);
 

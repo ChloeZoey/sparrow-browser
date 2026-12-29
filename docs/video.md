@@ -26,6 +26,10 @@ Measured on a virtual machine without 3D graphics (PSS of `mpv` alone, 30 s of
 time; **Settings, Video, Light video output** (`xv`, else `x11`) used 126 MB and
 4.2 s. Only the `x11` half could be tested. With working graphics, leave it off.
 
+On ARM boards such as the Raspberry Pi 3 and 4, **Settings, Video, Use this board's video
+decoder** plays H.264 with the chip's own decoder. It is off by default and has not been tried on
+a real board: see [Raspberry Pi and other ARM boards](raspberry-pi.md).
+
 ## YouTube ads
 
 Video ads travel inside the data the page receives, so address filters cannot see them.

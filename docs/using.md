@@ -119,7 +119,9 @@ a small helper program (Sparrow's own binary started with --doh-proxy) that list
 127.0.0.1 only, protected by a random password, and stops when Sparrow does. It needs a
 restart; if the helper program is killed it is started again; if the provider cannot be reached, lookups fail rather than falling back to the
 system's DNS; if the helper cannot start, Sparrow says so and uses the system's DNS. Local
-addresses and the video streams mpv plays use the system's DNS.
+addresses, home routers' own names (such as `fritz.box`) and the video streams mpv plays use the
+system's DNS. If the helper stops for good while Sparrow runs, no site opens until a restart,
+rather than going back to unencrypted DNS.
 
 **Middle-click autoscroll:** middle-click an empty part of a page and move the mouse; the
 farther, the faster. A click, a key or the wheel stops it. Links, buttons and text fields

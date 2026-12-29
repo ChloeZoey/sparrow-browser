@@ -4,6 +4,10 @@
 PREFIX  ?= /usr/local
 CFLAGS  ?= -Os -ffunction-sections -fdata-sections
 PKGS     = webkit2gtk-4.1
+# Guards that turn many memory mistakes into a clean stop; said here because not every
+# system's compiler has them on by itself.  make HARDEN= HARDENLD= leaves them out.
+HARDEN   = -fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2
+HARDENLD = -Wl,-z,relro -Wl,-z,now
 WARN     = -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
 
 all: sparrow ext/sparrow-images.so filters/ads-0.json filters/clean.rules
@@ -24,15 +28,15 @@ portal.h: portal/sites.tsv portal/apps.tsv portal/lighter.tsv tools/make-portal.
 %.js.h: %.js
 	sed -e '/^ *\/\//d' -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\\n"/' $< > $@
 
-ext/sparrow-images.so: images-ext.c clean.h
+ext/sparrow-images.so: images-ext.c clean.h https.h
 	mkdir -p ext
-	$(CC) $(CFLAGS) $(WARN) $(CPPFLAGS) -shared -fPIC \
+	$(CC) $(CFLAGS) $(HARDEN) $(WARN) $(CPPFLAGS) -shared -fPIC \
 		$$(pkg-config --cflags webkit2gtk-web-extension-4.1) $< -o $@ \
-		$(LDFLAGS) $$(pkg-config --libs webkit2gtk-web-extension-4.1)
+		$(HARDENLD) $(LDFLAGS) $$(pkg-config --libs webkit2gtk-web-extension-4.1)
 
 sparrow: sparrow.c images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h portal.h lighter.h bangs.h optimize.h speedups.h bookmarks.h userdata.h graphics.h clean.h system-check.h deps.h benchmark.h benchmark-ui.h menus.h errors.h perf.h downloads.h storage.h art.h https.h doh.h updater.h
-	$(CC) $(CFLAGS) $(WARN) $(CPPFLAGS) $$(pkg-config --cflags $(PKGS)) $< -o $@ \
-		-Wl,--gc-sections -Wl,--as-needed $(LDFLAGS) $$(pkg-config --libs $(PKGS)) -lm
+	$(CC) $(CFLAGS) $(HARDEN) -fPIE -pie $(WARN) $(CPPFLAGS) $$(pkg-config --cflags $(PKGS)) $< -o $@ \
+		$(HARDENLD) -Wl,--gc-sections -Wl,--as-needed $(LDFLAGS) $$(pkg-config --libs $(PKGS)) -lm
 
 filters:
 	python3 tools/make-filters.py -o filters
@@ -48,6 +52,7 @@ install-files:
 	install -Dm755 sparrow-launcher "$(DESTDIR)$(PREFIX)"/bin/sparrow
 	rm -f sparrow-launcher
 	if [ -f filters/ads-0.json ]; then \
+		rm -f "$(DESTDIR)$(PREFIX)"/share/sparrow/filters/*.json; \
 		install -Dm644 -t "$(DESTDIR)$(PREFIX)"/share/sparrow/filters filters/*.json; fi
 	if [ -f filters/clean.rules ]; then \
 		install -Dm644 -t "$(DESTDIR)$(PREFIX)"/share/sparrow/filters filters/clean.rules; fi
@@ -74,6 +79,7 @@ uninstall:
 		"$(DESTDIR)$(PREFIX)"/lib/sparrow \
 		"$(DESTDIR)$(PREFIX)"/share/icons/hicolor/*/apps/org.sparrow.Browser.* \
 		"$(DESTDIR)$(PREFIX)"/share/icons/hicolor/*/apps/io.github.ChloeZoey.SparrowBrowser.*
+	-test -n "$(DESTDIR)" || gtk-update-icon-cache -q -t -f "$(PREFIX)"/share/icons/hicolor
 
 clean:
 	rm -rf sparrow images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h ext

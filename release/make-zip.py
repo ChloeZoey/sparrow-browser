@@ -6,7 +6,8 @@ import datetime, glob, os, subprocess, sys, zipfile
 release = os.path.dirname(os.path.abspath(__file__))
 project = os.path.dirname(release)
 # compiled afresh every time, so the program can never be older than the sources beside it
-subprocess.run([os.path.join(release, "build-prebuilt.sh")], check=True)
+for arch in ("amd64", "arm64"):
+    subprocess.run([os.path.join(release, "build-prebuilt.sh"), arch], check=True)
 
 wanted = ["*.c", "*.h", "*.js", "Makefile", "sparrow.desktop", "README.md", "docs/*.md",
           "icons/**/*", "light/**/*", "filters/**/*", "portal/*.tsv",
@@ -26,6 +27,7 @@ for name in ("install.sh", "TESTERS.txt"):
 files["postmarketos/APKBUILD"] = os.path.join(release, "postmarketos", "APKBUILD")
 for name in ("sparrow", "ext/sparrow-images.so"):
     files[name] = os.path.join(release, "prebuilt", name)
+    files["arm64/" + name] = os.path.join(release, "prebuilt", "arm64", name)
 
 # nothing that points at the computer it was made on
 home = os.path.expanduser("~").encode()

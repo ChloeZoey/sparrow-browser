@@ -50,7 +50,8 @@ d=/usr/lib/x86_64-linux-gnu
 echo "system: libraries from Debian 12 | $(ls $S/usr/share/doc | grep -c .) packages | WebKitGTK $(zcat $S/usr/share/doc/libwebkit2gtk-4.1-0/changelog.Debian.gz | head -1)"
 echo "libraries missing there: $(deb12 ldd -r "$D/sparrow" 2>&1 | grep -cE 'not found|undefined symbol')"
 deb12 "$D/sparrow" http://127.0.0.1:8792/ > "$W/app.log" 2>&1 & PID=$!
-python3 -c "import time;time.sleep(25)"
+# the page opens once the block lists are prepared: 10 s, or minutes on a slow or busy computer
+for i in $(seq 90); do grep -q 'GET / ' "$W/server.log" && break; sleep 2; done; sleep 4
 echo "window title: $(DISPLAY=:$n xdotool search --name ' - Sparrow$' getwindowname 2>/dev/null | head -1) | still running: $(kill -0 $PID 2>/dev/null && echo yes || echo NO) | page requests: $(grep -c 'GET / ' $W/server.log) | page crashes: $(grep -c 'page process stopped' $W/app.log)"
 DISPLAY=:$n python3 -I "$T/regression/shot.py" "$W/bookworm.png"
 grep -iE 'critical|error|symbol|fail' "$W/app.log" | head -6

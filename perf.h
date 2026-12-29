@@ -221,9 +221,19 @@ static gboolean perf_refresh(gpointer d) {
     static int round;
     if (round++ % 3 == 0) store_refresh(perf_stored, NULL);     /* disk numbers: every 6 s */
 
+    /* Rows are changed in place: emptying the list would lose the tab chosen in it. First
+     * the rows of tabs that were closed go. */
+    GtkTreeModel *rows = GTK_TREE_MODEL(P.store);
+    GtkTreeIter it;
+    gboolean more = gtk_tree_model_get_iter_first(rows, &it);
+    while (more) {
+        gpointer page;
+        gtk_tree_model_get(rows, &it, 6, &page, -1);
+        more = tab_of_page(page) ? gtk_tree_model_iter_next(rows, &it) : gtk_list_store_remove(P.store, &it);
+    }
+
     /* ask each loaded tab for its memory; the answers show at the next refresh */
     GHashTable *seen = g_hash_table_new(g_int64_hash, g_int64_equal);
-    gtk_list_store_clear(P.store);
     for (GList *l = B.tabs; l; l = l->next) {
         Tab *t = l->data;
         if (t->view)
@@ -240,8 +250,13 @@ static gboolean perf_refresh(gpointer d) {
         guint64 kept_cache = 0, kept_data = 0;
         if (is_web(t->uri)) store_for(host, &kept_cache, &kept_data);
         char *kept = g_format_size(kept_cache + kept_data);
-        GtkTreeIter it;
-        gtk_list_store_insert_with_values(P.store, &it, -1, 0, title, 1, host,
+        gpointer page = NULL;
+        for (more = gtk_tree_model_get_iter_first(rows, &it); more; more = gtk_tree_model_iter_next(rows, &it)) {
+            gtk_tree_model_get(rows, &it, 6, &page, -1);
+            if (page == t->page) break;
+        }
+        if (!more) gtk_list_store_append(P.store, &it);
+        gtk_list_store_set(P.store, &it, 0, title, 1, host,
             2, tab_state(t), 3, mem, 4, (int)(t->view && !shared ? t->pss_kb : 0), 5, data,
             6, t->page, 7, kept, -1);
         g_free(mem); g_free(data); g_free(title); g_free(host); g_free(kept);
@@ -380,6 +395,7 @@ static void show_performance(void) {
     GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC,
                                    GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 130);  /* about five tabs */
     gtk_container_add(GTK_CONTAINER(scroll), P.list);
     gtk_box_pack_start(GTK_BOX(box), scroll, TRUE, TRUE, 0);
 
@@ -402,5 +418,6 @@ static void show_performance(void) {
     perf_refresh(NULL);
     P.timer = g_timeout_add_seconds(2, perf_refresh, NULL);
     fit_to_screen(P.win);
+    gtk_widget_grab_focus(P.list);      /* before it is shown, else the first line of text is selected */
     gtk_widget_show_all(P.win);
 }

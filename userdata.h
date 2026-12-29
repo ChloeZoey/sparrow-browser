@@ -4,6 +4,8 @@
  * and carried out at a restart, before anything is opened; what it replaces is kept in a
  * "before-restore" folder. Included by sparrow.c. */
 
+#include <dlfcn.h>
+
 static const struct { const char *id, *label; } data_parts[] = {
     { "bookmarks", "Bookmarks and favorites" },
     { "settings",  "Settings" },
@@ -206,14 +208,21 @@ static void on_import_data(GtkButton *button, gpointer folder) {
     g_free(src);
 }
 
-/* At the restart: move the staged files into place, keeping what they replace. */
+/* At the restart: move the staged files into place, keeping what they replace. What an earlier
+ * import replaced goes only when all of this one is in place. A run that was cut short (power,
+ * kill) is carried on with: "older" is still there, and the files already kept stay kept. */
 static void restore_area(const char *base) {
     char *pending = g_build_filename(base, "restore-pending", NULL);
     char *kept = g_build_filename(base, "before-restore", NULL);
+    char *older = g_build_filename(base, "before-restore.older", NULL);
     GDir *d = g_dir_open(pending, 0, NULL);
-    const char *n;
-    if (d) {
-        delete_tree(kept);
+    const char *n = d ? g_dir_read_name(d) : NULL;
+    if (n) {                /* with nothing to put here, what an earlier import replaced stays */
+        g_dir_rewind(d);
+        if (!g_file_test(older, G_FILE_TEST_EXISTS)) {
+            g_mkdir_with_parents(kept, 0700);           /* so that there is always an "older" */
+            if (g_rename(kept, older) != 0) g_printerr("sparrow: could not set aside %s\n", kept);
+        }
         g_mkdir_with_parents(kept, 0700);
         while ((n = g_dir_read_name(d))) {
             static const char *const side[] = { "", "-wal", "-shm", NULL };
@@ -231,9 +240,11 @@ static void restore_area(const char *base) {
             g_free(from);
             g_free(to);
         }
-        g_dir_close(d);
     }
+    if (d) g_dir_close(d);
     delete_tree(pending);
+    delete_tree(older);
+    g_free(older);
     g_free(pending);
     g_free(kept);
 }
@@ -241,6 +252,47 @@ static void restore_area(const char *base) {
 static void apply_pending_restore(void) {
     restore_area(B.confdir);
     restore_area(B.datadir);
+}
+
+/* ---------- a damaged cookie file ----------
+ * It is written without waiting for the disk, so a power cut can damage it. The engine's network
+ * process then crashes on an entry that lacks its host or value, again and again: no page opens,
+ * at any start. Such a file is deleted before the engine sees it (a copy kept would outlast
+ * "Clear browsing data"). SQLite is in this process already, brought by the engine. */
+static gboolean cookies_damaged;
+
+static int sql_says_ok(void *ok, int n, char **cell, char **name) {
+    if (n && cell[0] && g_str_equal(cell[0], "ok")) *(gboolean *)ok = TRUE;
+    return 0;
+}
+
+static void check_cookie_file(const char *path) {
+    void *self = dlopen(NULL, RTLD_LAZY), *db = NULL;
+    int (*sql_open)(const char *, void **, int, const char *);
+    int (*sql_run)(void *, const char *, int (*)(void *, int, char **, char **), void *, char **);
+    int (*sql_close)(void *);
+    *(void **)&sql_open = self ? dlsym(self, "sqlite3_open_v2") : NULL;
+    *(void **)&sql_run = self ? dlsym(self, "sqlite3_exec") : NULL;
+    *(void **)&sql_close = self ? dlsym(self, "sqlite3_close") : NULL;
+    if (sql_open && sql_run && sql_close && g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+        enum { READWRITE = 2, CORRUPT = 11, NOT_A_DATABASE = 26 };
+        gboolean whole = FALSE, filled = FALSE;
+        int r = sql_open(path, &db, READWRITE, NULL);
+        if (r == 0) r = sql_run(db, "PRAGMA quick_check(1)", sql_says_ok, &whole, NULL);
+        cookies_damaged = r == CORRUPT || r == NOT_A_DATABASE || (r == 0 && !whole);
+        if (!cookies_damaged && r == 0 &&           /* a new file has no table yet: an error, and fine */
+            sql_run(db, "SELECT CASE WHEN EXISTS (SELECT 1 FROM moz_cookies WHERE name IS NULL OR "
+                        "value IS NULL OR host IS NULL OR path IS NULL) THEN 'no' ELSE 'ok' END",
+                    sql_says_ok, &filled, NULL) == 0) cookies_damaged = !filled;
+        sql_close(db);
+    }
+    if (self) dlclose(self);
+    static const char *const side[] = { "", "-journal", "-wal", "-shm" };
+    for (guint i = 0; cookies_damaged && i < G_N_ELEMENTS(side); i++) {
+        char *file = g_strconcat(path, side[i], NULL);
+        g_unlink(file);
+        g_free(file);
+    }
 }
 
 /* ---------- from other browsers ---------- */
@@ -289,18 +341,20 @@ static GPtrArray *find_browsers(char **why) {
 /* Adds what is not bookmarked yet. */
 static int merge_bookmarks(const char *tsv) {
     GPtrArray *a = bm_load();
+    GHashTable *have = bm_addresses(a);
     char **lines = g_strsplit(tsv, "\n", -1);
     int added = 0;
-    for (int i = 0; lines[i] && a->len < 5000; i++) {
+    for (int i = 0; lines[i] && a->len < BM_MOST; i++) {
         if (!g_utf8_validate(lines[i], -1, NULL)) continue;
         char **f = g_strsplit(lines[i], "\t", 4);
-        if (g_strv_length(f) == 4 && is_web(f[0]) && bm_index(a, f[0]) < 0) {
+        if (g_strv_length(f) == 4 && is_web(f[0]) && g_hash_table_add(have, g_strdup(f[0]))) {
             bm_add(a, f[0], f[1], f[2], f[3][0] == '1');
             added++;
         }
         g_strfreev(f);
     }
     g_strfreev(lines);
+    g_hash_table_unref(have);
     if (added) bm_save(a);
     g_ptr_array_unref(a);
     bm_changed();

@@ -193,10 +193,10 @@ static int estimate_total(gboolean synth, gboolean thorough) {
 }
 
 static void bench_show_eta(GtkToggleButton *b, gpointer d) {
-    char *s = g_strdup_printf("Estimated time: about %d minute(s). The computer should be left "
-        "alone meanwhile.", estimate_total(gtk_toggle_button_get_active(
-            GTK_TOGGLE_BUTTON(BM.synth)), gtk_toggle_button_get_active(
-            GTK_TOGGLE_BUTTON(BM.thorough))));
+    int minutes = estimate_total(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(BM.synth)),
+                                 gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(BM.thorough)));
+    char *s = g_strdup_printf("Estimated time: about %d minute%s. The computer should be left "
+        "alone meanwhile.", minutes, minutes == 1 ? "" : "s");
     gtk_label_set_text(GTK_LABEL(BM.eta), s);
     g_free(s);
 }
@@ -407,9 +407,10 @@ static void bench_next(void) {
     int mask = BM.mask;
     for (guint i = BM.at; i < BM.runs->len; i++)
         left += run_estimate(&g_array_index(BM.runs, Run, i), mask);
-    char *s = g_strdup_printf("Test %u of %u: %s, %s. About %d minute(s) left.", BM.at + 1,
+    int minutes = (int)(left / 60 + 1);
+    char *s = g_strdup_printf("Test %u of %u: %s, %s. About %d minute%s left.", BM.at + 1,
         BM.runs->len, run_site_name(run->site),
-        run->discard ? "warming up" : variants[run->variant].name, (int)(left / 60 + 1));
+        run->discard ? "warming up" : variants[run->variant].name, minutes, minutes == 1 ? "" : "s");
     gtk_label_set_text(GTK_LABEL(BM.state), s);
     gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(BM.bar), (double)BM.at / BM.runs->len);
     g_free(s);
@@ -437,6 +438,7 @@ static char *cpu_model(void) {
         if (p && (p = strchr(p, ':'))) r = g_strndup(p + 2, strcspn(p + 2, "\n"));
         g_free(s);
     }
+    if (!r) r = board_name();       /* 64-bit ARM lists only part numbers there */
     return r ? r : g_strdup("unknown processor");
 }
 
@@ -480,10 +482,11 @@ static void bench_start(GtkButton *b, gpointer d) {
     g_free(BM.dir);
     BM.dir = g_build_filename(B.cachedir, "benchmark-run", NULL);
     gtk_widget_set_sensitive(BM.start, FALSE);
-    /* Free this browser's own page memory, so the runs have the machine. */
+    /* Free this browser's own page memory, so the runs have the machine. A tab with typed
+     * text, a login or a popup keeps its page. */
+    if (current_tab() && g_strcmp0(current_tab()->uri, "sparrow:home") != 0) tab_new("sparrow:home", TRUE);
     for (GList *l = B.tabs; l; l = l->next)
-        if (l->data != current_tab()) tab_unload(l->data);
-    if (current_tab()) tab_go(current_tab(), "sparrow:home");
+        if (!tab_protected(l->data)) tab_unload(l->data);
     g_free(name);
     g_free(dir);
     g_free(stamp);
@@ -493,8 +496,15 @@ static void bench_start(GtkButton *b, gpointer d) {
     bench_next();
 }
 
+/* The profile of a cancelled run, once its browser has ended. */
+static gboolean bench_sweep(gpointer d) {
+    if (!BM.runs && BM.dir) delete_tree(BM.dir);
+    return G_SOURCE_REMOVE;
+}
+
 static void bench_closed(GtkWidget *w, gpointer d) {
     BM.window = NULL;
+    if (BM.runs) g_timeout_add_seconds(3, bench_sweep, NULL);
     bench_stop(NULL);
 }
 
@@ -520,8 +530,8 @@ static void show_benchmark_window(void) {
     gtk_container_set_border_width(GTK_CONTAINER(box), 14);
     gtk_box_pack_start(GTK_BOX(box), bench_text("Loads Wikipedia, BBC News and the Guardian "
         "with the defaults and with each setting changed, and measures memory, load time, "
-        "processor time and scrolling. Test windows open and close by themselves. Other open "
-        "tabs are unloaded first. Nothing is changed afterwards unless you choose to."),
+        "processor time and scrolling. Test windows open and close by themselves. Open tabs "
+        "are unloaded first, except those with typed text or a login. Nothing is changed afterwards unless you choose to."),
         FALSE, FALSE, 0);
     static const char *const sets[] = {
         "Graphics card and more threads",
@@ -796,7 +806,7 @@ static void bench_report(GString *s, GKeyFile *k) {
         date ? date : "?", cpu ? cpu : "?", ", ", g_key_file_get_integer(k, "info", "memory-mb", NULL));
     g_string_append(s, h);
     g_free(h);
-    if (cores) g_string_append_printf(s, "<p class=m>%d processor core(s)</p>", cores);
+    if (cores) g_string_append_printf(s, "<p class=m>%d processor core%s</p>", cores, cores == 1 ? "" : "s");
     g_free(date);
     g_free(cpu);
     g_string_append(s, "<table><tr><th>Setting<th>Memory<th>Load time<th>Processor time"

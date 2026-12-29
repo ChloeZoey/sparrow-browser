@@ -9,7 +9,8 @@
   you open it, and loses its scroll position and back history.
 - A tab is not unloaded while you have typed into it, if you typed a password
   into it (while it stays on that site), while it plays audio or downloads, if
-  it is a popup or has one open, or if you pin it. These can exceed the limit.
+  it is a popup or has one open, shows the answer to a sent form, is being printed, or if you pin
+  it. These can exceed the limit.
 - Engine caches are kept minimal, drawing is done on the CPU, WebGL, WebAudio,
   camera/microphone and autoplay are off, and animations are reduced.
 - Ads are blocked by rules compiled into the engine, not by a JavaScript add-on.
@@ -130,7 +131,7 @@ the cache refresh), with what was measured:
 
 | Setting | Default | What it does | Measured |
 |---|---|---|---|
-| Look up the search engine and bookmarks at start-up | on | Asks the engine to resolve the addresses of your search engine, start page and first bookmarks a moment after starting. Only DNS: the engine has no call for opening the connection itself without a page process, which would cost memory | the first lookup of a site took 30-215 ms here (about 90 ms typical); that is the most it can save, per site, once |
+| Look up the search engine and bookmarks at start-up | on (does nothing with encrypted DNS) | Asks the engine to resolve the addresses of your search engine, start page and first bookmarks a moment after starting. Only DNS: the engine has no call for opening the connection itself without a page process, which would cost memory | the first lookup of a site took 30-215 ms here (about 90 ms typical); that is the most it can save, per site, once |
 | Refresh the page cache while idle | off | Repeats Optimize's "load common sites ahead" once a week (`cache-refresh-days`), only after five quiet minutes with 700 MB free, stopping when you return; a stopped run is retried in six hours | a run loads 19 sites and downloads about 35 MB; the cache gain is in the Optimize section above |
 | Read Sparrow's files into memory at login | off | Writes `~/.config/autostart/sparrow-preload.desktop`, which runs `sparrow --preload`: it asks the system to read the engine libraries, its helper programs and (with 1.5 GB or more) the prepared blocking rules into the file cache at the lowest priority, then exits. Desktops that ignore that folder need the command in their own start-up list | **not measured**: on this machine a 92 MB library reads in about 110 ms whether or not it is in the cache, so no difference could be shown. It is meant for slow disks |
 | Keep a page process ready for the next tab | off | Holds one started page process, never navigated (so no blank page appears in the back history); the next tab that loads without typing takes it, and a new spare is made four seconds later. Dropped when memory runs short; not for private tabs | the spare is a 50 MB process. A link opened in a new tab showed its page in 0.07 s after switching to it, against 0.21 s: **0.14 s sooner**. A tab you open and type in gains nothing, because its process starts while you type |

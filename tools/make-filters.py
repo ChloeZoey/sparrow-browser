@@ -21,7 +21,7 @@ https://gitlab.com/ClearURLs/Rules, LGPL 3.
 
 The output is split into shards so that compiling them needs less memory.
 """
-import argparse, json, os, re, sys, urllib.request
+import argparse, json, os, re, sys, time, urllib.request
 
 LISTS = ["https://easylist.to/easylist/easylist.txt",
          "https://easylist.to/easylist/easyprivacy.txt"]
@@ -74,6 +74,10 @@ def regex(pat):
         end, pat = "$", pat[:-1]
     pat = pat.strip("*")
     if "|" in pat or len(pat) < 3:
+        return None
+    # The engine's compiler takes twice as long for each further "^" in a row: 18 kept it busy
+    # for minutes. Real rules have two at most, and are far shorter than this.
+    if pat.count("^") > 8 or len(pat) > 1000:
         return None
     for c in pat:
         if c == "*":
@@ -178,8 +182,7 @@ def cosmetic(line):
 def download(urls):
     lines = []
     for url in urls:
-        req = urllib.request.Request(url, headers={"User-Agent": "filter-updater"})
-        body = urllib.request.urlopen(req, timeout=60).read().decode("utf-8")
+        body = fetch(url)
         if not body.startswith("[Adblock"):
             sys.exit("unexpected content from " + url)
         lines += body.splitlines()
@@ -248,12 +251,22 @@ def write(out, name, rules, allow):
     return len(fresh)
 
 
-def fetch(url, limit=30 * 1024 * 1024):
+def fetch(url, limit=30 * 1024 * 1024, seconds=3600):
+    """The text at an address. ValueError if it is too long, incomplete, or does not end."""
     req = urllib.request.Request(url, headers={"User-Agent": "filter-updater"})
-    data = urllib.request.urlopen(req, timeout=60).read(limit + 1)
-    if len(data) > limit:
-        sys.exit("list is larger than 30 MB: " + url)
-    return data.decode("utf-8", errors="replace")
+    data, end = bytearray(), time.monotonic() + seconds
+    with urllib.request.urlopen(req, timeout=60) as answer:
+        while True:
+            piece = answer.read1(1 << 16)
+            if not piece:
+                if answer.length:       # reading in pieces does not complain by itself
+                    raise ValueError("the connection ended early: " + url)
+                return data.decode("utf-8", errors="replace")
+            data += piece
+            if len(data) > limit:
+                raise ValueError("list is larger than 30 MB: " + url)
+            if time.monotonic() > end:
+                raise ValueError("the server is too slow: " + url)
 
 
 def replace_file(path, text):

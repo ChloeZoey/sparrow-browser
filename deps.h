@@ -138,10 +138,10 @@ static void install_in_terminal(void) {
     };
     char *install = pkg_family() == PKG_FEDORA ? g_strdup_printf("dnf install %s", installer.names)
         : pkg_family() == PKG_ALPINE ? g_strdup_printf("apk add %s", installer.names)
-        : g_strdup_printf("apt-get update; apt-get install %s", installer.names);
+        : g_strdup_printf("apt-get update; apt-get -o DPkg::Lock::Timeout=300 install %s", installer.names);
     char *as_root = have_command("sudo") ? g_strdup_printf("sudo sh -c '%s'", install)
                   : have_command("doas") ? g_strdup_printf("doas sh -c '%s'", install)
-                                         : g_strdup_printf("su -c '%s'", install);
+                                         : g_strdup_printf("su -l -c '%s'", install);     /* root's own PATH, or dpkg refuses */
     char *script = g_strconcat(as_root, "; echo; echo 'Press Enter to close.'; read x", NULL);
     GSubprocess *p = NULL;
     for (guint i = 0; !p && i < G_N_ELEMENTS(terminals); i++)
@@ -186,7 +186,7 @@ static gboolean install_packages(const char *names, void (*done)(int how)) {
         char *script = pkg_family() == PKG_FEDORA ? g_strdup_printf("dnf install -y %s", names)
             : pkg_family() == PKG_ALPINE ? g_strdup_printf("apk add %s", names)
             : g_strdup_printf("export DEBIAN_FRONTEND=noninteractive; apt-get update; "
-                              "apt-get install -y %s", names);
+                              "apt-get -o DPkg::Lock::Timeout=300 install -y %s", names);
         p = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, NULL, "pkexec", "--disable-internal-agent",
                              "sh", "-c", script, NULL);
         g_free(script);

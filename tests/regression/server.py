@@ -40,10 +40,19 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header('Content-Type',ctype)
         for k,v in extra: self.send_header(k,v)
         self.end_headers(); self.wfile.write(body.encode())
+    def do_POST(self):          # /up: says which file arrived, and how much of it
+        body=self.rfile.read(int(self.headers.get('Content-Length',0)))
+        head,_,rest=body.partition(b'\r\n\r\n'); data=rest.rpartition(b'\r\n--')[0]
+        name=head.split(b'filename="')[-1].split(b'"')[0].decode()
+        self.send('<title>uploaded %s, %d bytes, sum %d</title>'%(name,len(data),sum(data)))
     def do_GET(self):
         p=self.path
         if p=='/ad': self.send(AD)
         elif p=='/setcookie': self.send('<title>cookie set</title>',[('Set-Cookie','sess=abc; Max-Age=3600; Path=/')])
+        elif p.split('?')[0]=='/stored': self.send("<title>x</title><script>if(location.search)localStorage.k=location.search.slice(1);document.title='stored='+localStorage.k</script>")
+        elif p=='/pop1': self.send("<title>pop opener</title><button style='position:absolute;left:0;top:0;width:500px;height:400px' onclick=\"window.open('/pop2')\">open</button>")
+        elif p=='/pop2': self.send("<title>x</title><body style=margin:0><textarea style='width:700px;height:500px' oninput=\"document.title='typed='+value\"></textarea><script>const o=opener;document.title='popup, same as its opener: agent '+(o.navigator.userAgent==navigator.userAgent)+' audio '+(typeof o.AudioContext==typeof AudioContext)+' camera '+(typeof o.navigator.mediaDevices==typeof navigator.mediaDevices)</script>")
+        elif p=='/long': self.send('<title>long</title><style>p{break-after:page}</style>'+''.join('<p>Sheet %d'%i+' words to fill the line'*60 for i in range(2500)))
         elif p=='/readcookie': self.send("<title>x</title><script>document.title='cookie=['+document.cookie+']'</script>")
         elif p=='/js': self.send("<title>js-off</title><script>document.title='js-on'</script>")
         elif p=='/dl': self.send('date,amount\n1,2\n',[('Content-Disposition','attachment; filename="../statement.csv"')],'text/csv')
@@ -85,6 +94,7 @@ class H(http.server.BaseHTTPRequestHandler):
         elif p.startswith('/tried'): print('REQ', p, flush=True); self.send('ok')
         elif p=='/openwarn': self.send('''<title>openwarn</title><body style="height:600px" onclick="w=window.open('http://evil.test/x');setTimeout(()=>{try{for(const l of w.document.links)if(!/back$/.test(l.href))w.location=l.href;document.title='key read '+w.document.links.length}catch(e){document.title='refused'};new Image().src='/tried-'+document.title.replace(/ /g,'-')},3000)">click''')
         elif p=='/getform': self.send('<title>getform</title><form action=/getform2><input name=ref value=ORDER-77></form><script>setTimeout(()=>document.forms[0].submit(),900)</script>')
+        elif p=='/upform': self.send('<title>upform</title><form action=/up method=post enctype=multipart/form-data><input type=file name=f style="position:fixed;left:20px;top:20px;width:300px;height:40px"></form><script>document.querySelector("input").onchange=()=>document.forms[0].submit()</script>')
         elif p.startswith('/getform2'): self.send('<title>form got '+self.path.split('?')[-1]+'</title>')
         elif p=='/cutdl':
             self.send_response(200); self.send_header('Content-Type','application/octet-stream'); self.send_header('Content-Length','1000000'); self.end_headers(); self.wfile.write(b'x'*5000); self.close_connection=True

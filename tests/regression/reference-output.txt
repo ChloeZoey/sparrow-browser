@@ -191,6 +191,48 @@ typed '12:30' -> form got q=12%3A30 - Sparrow
 typed 'and/or' -> form got q=and%2For - Sparrow
 typed 'two words' -> form got q=two%20words - Sparrow
 settings after the damaged line kept: 1 | copy: 1
+== s12
+disguised title: invoicegpj.exe-Sparrow\n
+text file: file:...some%20notes.txt - Sparrow
+typed '/no/such/file' -> form got q=%2Fno%2Fsuch%2Ffile - Sparrow
+typed 'Sparrow:About' -> About Sparrow - Sparrow
+typed 'http://127.0.0.1:8799/' -> Can't open page - Sparrow
+typed 'http://sparrow-qa-nonexistent-zz.test/' -> Can't open page - Sparrow
+file that is not there: Can't open page - Sparrow
+      1 load error 0: g-resolver-error-quark 0
+      1 load error 1: g-io-error-quark 39
+      1 load error 6: g-io-error-quark 1
+typed 'and/or' -> form got q=and%2For - Sparrow
+number pad 1: Can't open page - Sparrow
+number pad 2: form got q=and%2For - Sparrow
+quit and stop: alive=no | page cache left: 0
+== s13
+file sent: uploaded holiday photo.bin, 1048576 bytes, sum 133693440 - Sparrow
+mpv, 480p: --ytdl-format=bv*[height<=480][vcodec^=avc1]+ba/bv*[height<= --hwdec=auto-safe -- http://127.0.0.1:8765/one 
+mpv, sound only, a board's decoder: --ytdl-format=ba/b --hwdec=v4l2m2m-copy --vid=no -- http://127.0.0.1:8765/one
+== s14
+closed before the end: yes
+all parts: yes | first part kept: yes | page /one - Sparrow
+damaged part made again: yes | its size: whole | parts: all | page /one - Sparrow
+== s15
+cookie kept: cookie=[sess=abc] - Sparrow
+with a damaged cookie file: cookie=[] - Sparrow
+exported
+in another profile, at an ordinary start: stored=pear - Sparrow | request left: 0
+HUP: ended yes | crash marker 1, then 0 | page cache left 0 | tab kept 1
+TERM: ended yes | crash marker 1, then 0 | page cache left 0 | tab kept 1
+INT: ended yes | crash marker 1, then 0 | page cache left 0 | tab kept 1
+list download, whole: hello
+list download, cut short: refused
+list download, cut short, in chunks: refused
+== s16
+popup, same as its opener: agent true audio true camera true - Sparrow
+typed=hello - Sparrow
+after its opener closed and memory ran short: typed=hello - Sparrow
+printing, another tab in front: 2501 sheets, whole file
+printing, its tab closed: 2501 sheets, whole file
+printing, quit, 'stay open': 2501 sheets, whole file | running: yes
+quit after it is done, no question: running: no
 == post
 submitted: POSTs=1
 F5, dialog open: POSTs=1

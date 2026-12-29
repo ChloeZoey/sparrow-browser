@@ -3,7 +3,8 @@
 [Back to the README](../README.md)
 
 The install commands are in the [README](../README.md#install); for phones see
-[Phones and postmarketOS](phones.md).
+[Phones and postmarketOS](phones.md), and for boards such as the Raspberry Pi
+[Raspberry Pi and other ARM boards](raspberry-pi.md).
 
 ## Missing parts
 

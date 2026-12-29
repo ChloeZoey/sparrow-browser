@@ -18,6 +18,14 @@ static char *sys_read(const char *path) {
     return s ? g_strstrip(s) : NULL;
 }
 
+/* What a small ARM computer or phone calls itself, such as "Raspberry Pi 4 Model B Rev 1.4";
+ * NULL on a PC. */
+static char *board_name(void) {
+    char *m = sys_read("/proc/device-tree/model");
+    if (m && (!*m || !g_utf8_validate(m, -1, NULL))) g_clear_pointer(&m, g_free);
+    return m;
+}
+
 static gboolean sys_exists(const char *path) {
     char *p = sys_path(path);
     gboolean there = g_file_test(p, G_FILE_TEST_EXISTS);
@@ -67,13 +75,20 @@ static int pkg_family(void) {
     return family;
 }
 
-/* Commands below are written with sudo. postmarketOS and Alpine use doas instead. */
+/* Commands below are written with sudo. postmarketOS and Alpine use doas instead, and a Debian
+ * installed with a password for root has neither. */
 static char *with_root_word(const char *command) {
-    gboolean doas = !sys_exists("/usr/bin/sudo") && !sys_exists("/bin/sudo") &&
-                    (sys_exists("/usr/bin/doas") || sys_exists("/bin/doas"));
-    if (!doas || !command) return g_strdup(command);
+    if (!command || sys_exists("/usr/bin/sudo") || sys_exists("/bin/sudo")) return g_strdup(command);
+    gboolean doas = sys_exists("/usr/bin/doas") || sys_exists("/bin/doas");
     char **part = g_strsplit(command, "sudo ", -1);
-    char *out = g_strjoinv("doas ", part);
+    char *out = g_strjoinv(doas ? "doas " : "", part);
+    if (!doas && part[0] && part[1]) {
+        char *line = strchr(out, '\n') || strchr(out, '|') || strchr(out, '#')
+            ? g_strconcat("su -    # asks for root's password; then:\n", out, NULL)
+            : g_strdup_printf("su -l -c '%s'", out);
+        g_free(out);
+        out = line;
+    }
     g_strfreev(part);
     return out;
 }
@@ -127,6 +142,20 @@ static GPtrArray *system_checks(const char *datadir) {
         : ram >= 900 ? "One or two web pages at a time; the steps below help."
                      : "Very little for the modern web. Do the steps below, and use simple view.");
 
+    /* The engine is the system's. Where a distribution stopped updating it (32-bit Raspberry Pi
+     * OS 13 has 2.48.0), pages can use holes that were closed elsewhere long ago. */
+    guint engine = g_getenv("SPARROW_ENGINE_MINOR") ? (guint)atoi(g_getenv("SPARROW_ENGINE_MINOR")) /* testing */
+                                                    : webkit_get_minor_version();
+    if (webkit_get_major_version() == 2 && engine < 50)
+        add_check(a, LIGHT_BAD, "Web engine", NULL, "WebKitGTK 2.%u.%u is old, and has known security "
+            "holes that newer versions closed. Install your system's updates. If there is none for "
+            "this, avoid banking and unknown sites here%s", engine, webkit_get_micro_version(),
+            sizeof(void *) == 4 ? ", or use a 64-bit system if the processor can: they are still "
+                                  "updated." : ".");
+    else
+        add_check(a, LIGHT_GOOD, "Web engine", NULL, "WebKitGTK 2.%u.%u.", engine,
+                  webkit_get_micro_version());
+
     /* cores: Sparrow already runs each page, the network and video as separate
      * programs, so the cores are used without asking */
     int cores = g_getenv("SPARROW_CORES") ? atoi(g_getenv("SPARROW_CORES")) /* testing */
@@ -157,10 +186,16 @@ static GPtrArray *system_checks(const char *datadir) {
     g_strfreev(line);
     g_free(swaps);
     gboolean fedora = pkg_family() == PKG_FEDORA, alpine = pkg_family() == PKG_ALPINE;
-    const char *zcmd = fedora ? "sudo dnf install zram-generator    # then restart the computer"
-        : alpine ? "sudo apk add zram-init\nsudo rc-update add zram-init\nsudo rc-service zram-init start"
-        : systemd ? "sudo apt install zram-tools"
-        : "sudo apt install zram-tools\n"
+    gboolean known = pkg_family() != PKG_UNKNOWN;
+    /* Fedora: the package without "-defaults" sets up nothing. Alpine: as installed it would also
+     * put an empty /tmp over the one in use. Debian 12: without PERCENT it takes 256 MB. */
+    const char *zcmd = !known ? NULL
+        : fedora ? "sudo dnf install zram-generator-defaults    # then restart the computer"
+        : alpine ? "sudo apk add zram-init\nsudo sed -i 's/^num_devices=.*/num_devices=1/' /etc/conf.d/zram-init\n"
+                   "sudo rc-update add zram-init\nsudo rc-service zram-init start"
+        : systemd ? "sudo apt install zram-tools\necho PERCENT=50 | sudo tee -a /etc/default/zramswap\n"
+                    "sudo systemctl restart zramswap"
+        : "sudo apt install zram-tools\necho PERCENT=50 | sudo tee -a /etc/default/zramswap\n"
           "# this system has no systemd: add this line to /etc/rc.local, before \"exit 0\"\n"
           "/usr/sbin/zramswap start";
     if (zram)
@@ -204,7 +239,7 @@ static GPtrArray *system_checks(const char *datadir) {
                                                        : "Running.");
     else
         add_check(a, LIGHT_FAIR, "Out-of-memory protection",
-            fedora ? "sudo dnf install earlyoom\nsudo systemctl enable --now earlyoom"
+            !known ? NULL : fedora ? "sudo dnf install earlyoom\nsudo systemctl enable --now earlyoom"
             : alpine ? "sudo apk add earlyoom\nsudo rc-update add earlyoom\nsudo rc-service earlyoom start"
                      : "sudo apt install earlyoom",
             "Nothing stops the computer freezing when memory runs out. earlyoom ends the "
@@ -212,15 +247,21 @@ static GPtrArray *system_checks(const char *datadir) {
 
     char *gov = sys_read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
     char *drv = sys_read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver");
-    if (gov && g_str_equal(gov, "powersave") && !(drv && strstr(drv, "pstate")))
-        add_check(a, LIGHT_FAIR, "Processor speed setting",
-            "echo schedutil | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor",
-            "Set to \"powersave\", which keeps this processor slow. (Lasts until restart.)");
-    else
+    char *can = sys_read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors");
+    if (gov && g_str_equal(gov, "powersave") && !(drv && strstr(drv, "pstate"))) {
+        const char *better = !can || strstr(can, "schedutil") ? "schedutil"
+                           : strstr(can, "ondemand") ? "ondemand" : "performance";
+        char *command = g_strdup_printf("echo %s | sudo tee "
+            "/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor", better);
+        add_check(a, LIGHT_FAIR, "Processor speed setting", command,
+            "Set to \"powersave\", which keeps this processor slow. (The command lasts until restart.)");
+        g_free(command);
+    } else
         add_check(a, LIGHT_GOOD, "Processor speed setting", NULL, "%s%s",
                   gov ? gov : "Not adjustable here", gov ? "." : ".");
     g_free(gov);
     g_free(drv);
+    g_free(can);
 
     if (!sys_exists("/dev/dri"))
         add_check(a, LIGHT_FAIR, "3D graphics", NULL, "No graphics acceleration found. Pages are "
@@ -243,7 +284,9 @@ static GPtrArray *system_checks(const char *datadir) {
     if (statvfs(datadir, &vfs) == 0) {
         long free_mb = (long)((double)vfs.f_bavail * vfs.f_frsize / 1048576);
         add_check(a, free_mb >= 2000 ? LIGHT_GOOD : free_mb >= 500 ? LIGHT_FAIR : LIGHT_BAD,
-            "Free disk space", free_mb < 2000 ? (fedora ? "sudo dnf clean all" : "sudo apt clean") : NULL, "%ld MB free.%s", free_mb,
+            "Free disk space", free_mb >= 2000 ? NULL : fedora ? "sudo dnf clean all"
+                : pkg_family() == PKG_DEBIAN ? "sudo apt clean"
+                : alpine && sys_exists("/etc/apk/cache") ? "sudo apk cache clean" : NULL, "%ld MB free.%s", free_mb,
             free_mb < 2000 ? " Updates, caches and swap need room." : "");
     }
 

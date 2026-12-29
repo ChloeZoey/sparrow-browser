@@ -14,7 +14,7 @@ The build and test tools are unpacked (no root) in `~/.cache/sparrow-dev`. If th
 deleted, `build-env.sh` fetches it again.
 
 ## Regression suite
-    tests/run-regression.sh              # all 21, about 20 minutes
+    tests/run-regression.sh              # all of them, about 25 minutes
     tests/run-regression.sh t1 t2        # some of them
 
 Runs on its own virtual screen with throwaway profiles. Needs ports 8765 and 8770, and the
@@ -22,6 +22,11 @@ network for a few tests (a bad certificate, YouTube). The result is `regression-
 the work folder it names. The tests print what happened rather than pass or fail: compare with
 `regression/reference-output.txt`, the last complete run printed in full, from before several
 later features (the `i2` section was added on 2026-12-03). Memory figures, process numbers and live web pages differ between runs.
+
+The `s` tests are about security and faults found in reviews; `s12` to `s16` cover disguised names,
+typed files, error kinds, uploads, what mpv is started with, block lists that were interrupted
+or cut short, a damaged cookie file, moving site data to another profile, being ended by
+the system, popups, and pages being printed.
 
 These scripts were recovered from the work logs after a restart deleted the originals.
 Newer features (bookmarks window, data export and import, graphics settings, the built-in
@@ -34,6 +39,10 @@ test's window) have no test here.
 - `t7`: "compiled annoy sets" with the option off depends on what is already in the shared cache
 - `sf3`: one line is worded differently
 - pages that cannot be opened are titled "Can't open page" (error pages came later)
+- `s12` with ON=debian12 or alpine: "load error 3" (offline) where the network is cut off; the
+  reference has 0 (no such name), from a system whose network manager could be asked
+- `s8` lists the page processes of other test runs going on at the same time
+- `t1`: expired.badssl.com refuses some connections by itself ("Can't open page")
 - `yt2`: the tracking part `&feature=youtu.be` is removed from the address (address cleaning)
 
 Anything else is worth a look. A difference can be a fault in these recovered scripts: the

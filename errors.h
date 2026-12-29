@@ -87,7 +87,8 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, const char 
                                GError *e, Tab *t) {
     /* A refused download, a warning page, a link for another program: the
      * page the user is on stays. */
-    if (!is_web(uri) || g_error_matches(e, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
+    if (!(is_web(uri) || g_str_has_prefix(uri, "file:")) ||
+        g_error_matches(e, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
         (e->domain == WEBKIT_POLICY_ERROR && e->code != WEBKIT_POLICY_ERROR_CANNOT_USE_RESTRICTED_PORT) ||
         e->domain == WEBKIT_PLUGIN_ERROR)
         return FALSE;
@@ -98,9 +99,19 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, const char 
     }
     int kind = ERR_OTHER;
     const char *m = e->message ? e->message : "";
+    /* The system's own error codes first; its messages are in the user's language. */
     if (e->domain == WEBKIT_POLICY_ERROR) kind = ERR_PORT;
-    else if (g_error_matches(e, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_FILE_DOES_NOT_EXIST))
+    else if (g_error_matches(e, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_FILE_DOES_NOT_EXIST) ||
+             (g_str_has_prefix(uri, "file:") && g_error_matches(e, G_IO_ERROR, G_IO_ERROR_NOT_FOUND)))
         kind = ERR_FILE;
+    else if (e->domain == G_RESOLVER_ERROR)
+        kind = g_network_monitor_get_network_available(g_network_monitor_get_default())
+             ? ERR_NOT_FOUND : ERR_OFFLINE;
+    else if (g_error_matches(e, G_IO_ERROR, G_IO_ERROR_TIMED_OUT)) kind = ERR_TIMEOUT;
+    else if (g_error_matches(e, G_IO_ERROR, G_IO_ERROR_NETWORK_UNREACHABLE)) kind = ERR_OFFLINE;
+    else if (g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CONNECTION_REFUSED) ||
+             g_error_matches(e, G_IO_ERROR, G_IO_ERROR_HOST_UNREACHABLE) ||
+             g_error_matches(e, G_IO_ERROR, G_IO_ERROR_CONNECTION_CLOSED)) kind = ERR_CONNECT;
     else if (strstr(m, "resolving") || strstr(m, "Name or service") || strstr(m, "not known"))
         kind = ERR_NOT_FOUND;
     else if (strstr(m, "imed out") || strstr(m, "imeout")) kind = ERR_TIMEOUT;
@@ -108,6 +119,8 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, const char 
         kind = ERR_OFFLINE;
     else if (strstr(m, "refused") || strstr(m, "unreachable") || strstr(m, "onnect") ||
              strstr(m, "reset") || strstr(m, "closed")) kind = ERR_CONNECT;
+    if (g_getenv("SPARROW_DEBUG_ERRORS"))
+        g_printerr("load error %d: %s %d %s\n", kind, g_quark_to_string(e->domain), e->code, m);
     char *host = host_of(uri);
     gboolean offer = g_str_has_prefix(uri, "https:") && secure_only_for(host) &&
                      (kind == ERR_CONNECT || kind == ERR_TIMEOUT || kind == ERR_OTHER);

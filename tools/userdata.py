@@ -24,9 +24,11 @@ LAYOUT = {
                               ("data", "custom", "custom")]),
     "tabs": ("open-tabs", [("data", "session", "session")]),
     "cookies": ("cookies", [("data", "cookies.sqlite", "cookies.sqlite")]),
-    "sitedata": ("site-data", [("data", "storage", "storage")]),
+    # the engine keeps local storage and databases beside its "storage" folder, not in it
+    "sitedata": ("site-data", [("data", n, n) for n in ("storage", "localstorage", "databases",
+                                                        "serviceworkers")]),
 }
-FOLDERS = ("custom", "storage")  # the rest are single files
+FOLDERS = ("custom", "storage", "localstorage", "databases", "serviceworkers")  # the rest: single files
 LIMIT = 2 * 1024 ** 3          # no export is read beyond this
 
 
@@ -171,8 +173,8 @@ class Export:
         if self.zip:
             return self.zip.read(name)
         p = os.path.join(self.root, name)
-        if os.path.islink(p):
-            raise OSError("link")
+        if os.path.islink(p) or not os.path.isfile(p):
+            raise OSError("not a file")
         with open(p, "rb") as f:
             return f.read(LIMIT)
 
@@ -187,8 +189,8 @@ class Export:
         else:
             found = []
             for root, _, names in os.walk(os.path.join(self.root, prefix)):
-                found += [os.path.relpath(os.path.join(root, n), self.root) for n in names
-                          if not os.path.islink(os.path.join(root, n))]
+                found += [os.path.relpath(p, self.root) for p in (os.path.join(root, n) for n in names)
+                          if not os.path.islink(p) and os.path.isfile(p)]    # a pipe would never end
         return [n for n in found if n.startswith(prefix + "/") and
                 all(p not in ("", ".", "..") for p in n.split("/")) and "\\" not in n]
 
@@ -197,9 +199,24 @@ class Export:
         for part in PARTS:
             folder, files = LAYOUT[part]
             tops = ["%s/%s" % (folder, f[2]) for f in files]
-            if any(m == t or m.startswith(t + "/") for m in self.names(folder) for t in tops):
+            if any(m.startswith(t + "/") if os.path.basename(t) in FOLDERS else m == t
+                   for m in self.names(folder) for t in tops):
                 found.append(part)
         return found
+
+
+def check_cookies(path):
+    """The engine cannot open any page with a damaged one."""
+    try:
+        db = sqlite3.connect(path)
+        good = db.execute("PRAGMA quick_check(1)").fetchone() == ("ok",) and not db.execute(
+            "SELECT 1 FROM moz_cookies WHERE name IS NULL OR value IS NULL OR host IS NULL "
+            "OR path IS NULL LIMIT 1").fetchone()
+        db.close()
+    except sqlite3.Error:
+        good = False
+    if not good:
+        fail("The cookies in that export are damaged. Import it without them.")
 
 
 def stage(path, confdir, datadir, parts):
@@ -209,6 +226,15 @@ def stage(path, confdir, datadir, parts):
     for d in out.values():
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d, mode=0o700)
+    try:
+        stage_files(x, out, parts)
+    except BaseException:                  # a full disk, a damaged zip: do not leave it full
+        for d in out.values():
+            shutil.rmtree(d, ignore_errors=True)
+        raise
+
+
+def stage_files(x, out, parts):
     count = 0
     for part in parts:
         folder, files = LAYOUT[part]
@@ -216,13 +242,15 @@ def stage(path, confdir, datadir, parts):
         for kind, name, as_name in files:
             top = "%s/%s" % (folder, as_name)
             for member in inside:
-                if member != top and not (member.startswith(top + "/") and as_name in FOLDERS):
+                if not (member.startswith(top + "/") if as_name in FOLDERS else member == top):
                     continue
                 target = os.path.join(out[kind], name + member[len(top):])
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with x.open(member) as src, open(target, "wb") as f:
                     shutil.copyfileobj(src, f, 1 << 18)
                 os.chmod(target, 0o600)
+                if name == "cookies.sqlite":
+                    check_cookies(target)
                 count += 1
     if not count:
         fail("Nothing of what was chosen is in that export.")
@@ -241,7 +269,9 @@ CHROMIUM = [("Google Chrome", [".config/google-chrome"]),
             ("Vivaldi", [".config/vivaldi"]),
             ("Opera", [".config/opera"]),
             ("Falkon", [".config/falkon/profiles"])]
-FIREFOX = [("Firefox", [".mozilla/firefox", "snap/firefox/common/.mozilla/firefox",
+FIREFOX = [("Firefox", [".mozilla/firefox", ".config/mozilla/firefox",    # the second from version 147 on
+                        ".var/app/org.mozilla.firefox/config/mozilla/firefox",
+                        "snap/firefox/common/.mozilla/firefox",
                         ".var/app/org.mozilla.firefox/.mozilla/firefox"]),
            ("LibreWolf", [".librewolf", ".var/app/io.gitlab.librewolf-community/.librewolf"]),
            ("Waterfox", [".waterfox"]),
@@ -293,7 +323,7 @@ def chromium_bookmarks(path):
         if node.get("type") == "url" or ("url" in node and "children" not in node):
             emit(node.get("url"), node.get("name"), folder, bar and depth == 1)
             return
-        for child in node.get("children", []):
+        for child in node.get("children") or []:
             inner = folder
             if isinstance(child, dict) and child.get("children") is not None:
                 name = clean(child.get("name"))
@@ -310,7 +340,9 @@ def open_copy(path, tmp):
     shutil.copyfile(path, copy)
     if os.path.isfile(path + "-wal"):
         shutil.copyfile(path + "-wal", copy + "-wal")
-    return sqlite3.connect(copy)
+    db = sqlite3.connect(copy)
+    db.text_factory = lambda b: b.decode("utf-8", "replace")   # one odd title must not end it all
+    return db
 
 
 def firefox_bookmarks(path):
@@ -347,11 +379,15 @@ def cookies(path):
         if "originAttributes" in columns:
             query += " WHERE originAttributes = ''"        # not those of containers
         for host, p, name, value, expiry, secure, only, same in db.execute(query):
-            expiry = int(expiry or 0)
+            try:
+                expiry = int(expiry or 0)
+            except ValueError:
+                continue
             if expiry > 10 ** 11:                          # newer versions use milliseconds
                 expiry //= 1000
             cells = [host, p, name, value]
-            if expiry <= now or any(c is None or "\t" in c or "\n" in c for c in cells):
+            if expiry <= now or any(not isinstance(c, str) or "\t" in c or "\n" in c or "\ufffd" in c
+                                    for c in cells):
                 continue
             print("\t".join(cells + [str(expiry), str(int(bool(secure))), str(int(bool(only))),
                                      str(int(same or 0))]))
@@ -359,6 +395,7 @@ def cookies(path):
 
 
 def main(argv):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")     # whatever the system's language
     try:
         cmd = argv[0]
         if cmd == "export":

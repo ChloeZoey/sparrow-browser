@@ -8,7 +8,7 @@ typedef struct { char *uri, *title, *folder; gboolean fav; } Bm;
 
 static void add_completion(const char *uri, const char *title, void *store);
 static void bm_changed(void);
-static void bm_manager_fill(void);
+static void bm_manager_fill(gboolean stay);
 
 static char *bookmarks_path(void) { return g_build_filename(B.datadir, "bookmarks", NULL); }
 
@@ -259,14 +259,28 @@ static struct {
     gboolean filling;
 } Man;
 
-static void bm_manager_fill(void) {
+/* stay: the same list with a change in it, so keep to the place shown and the row chosen. */
+static void bm_manager_fill(gboolean stay) {
     if (!Man.window) return;
     GPtrArray *a = bm_load();
     GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(Man.view));
     GtkTreeModel *model;
     GtkTreeIter it;
     char *keep = NULL;
-    if (gtk_tree_selection_get_selected(sel, &model, &it)) gtk_tree_model_get(model, &it, BC_URI, &keep, -1);
+    int chosen = -1, top = -1, bottom = -1;         /* rows */
+    if (gtk_tree_selection_get_selected(sel, &model, &it)) {
+        gtk_tree_model_get(model, &it, BC_URI, &keep, -1);
+        GtkTreePath *p = gtk_tree_model_get_path(model, &it);
+        chosen = gtk_tree_path_get_indices(p)[0];
+        gtk_tree_path_free(p);
+    }
+    GtkTreePath *first = NULL, *last = NULL;
+    if (stay && gtk_tree_view_get_visible_range(GTK_TREE_VIEW(Man.view), &first, &last)) {
+        top = gtk_tree_path_get_indices(first)[0];
+        bottom = gtk_tree_path_get_indices(last)[0];
+        gtk_tree_path_free(first);
+        gtk_tree_path_free(last);
+    }
     Man.filling = TRUE;
     char *folder = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(Man.filter));
     int which = gtk_combo_box_get_active(GTK_COMBO_BOX(Man.filter));
@@ -289,7 +303,10 @@ static void bm_manager_fill(void) {
     g_free(folder);
     folder = gtk_combo_box_text_get_active_text(GTK_COMBO_BOX_TEXT(Man.filter));
     char *want = g_utf8_casefold(gtk_entry_get_text(GTK_ENTRY(Man.search)), -1);
+    g_object_ref(Man.store);            /* filled apart from the view, which would follow every row */
+    gtk_tree_view_set_model(GTK_TREE_VIEW(Man.view), NULL);
     gtk_list_store_clear(Man.store);
+    int found = -1;
     guint shown = 0;
     for (guint i = 0; i < a->len; i++) {
         Bm *b = a->pdata[i];
@@ -307,8 +324,23 @@ static void bm_manager_fill(void) {
         gtk_list_store_insert_with_values(Man.store, &it, -1, BC_FAV, b->fav,
             BC_TITLE, *b->title ? b->title : b->uri, BC_URI, b->uri, BC_FOLDER, b->folder,
             BC_INDEX, (int)i, -1);
-        if (g_strcmp0(keep, b->uri) == 0) gtk_tree_selection_select_iter(sel, &it);
+        if (g_strcmp0(keep, b->uri) == 0) found = shown;
         shown++;
+    }
+    gtk_tree_view_set_model(GTK_TREE_VIEW(Man.view), GTK_TREE_MODEL(Man.store));
+    g_object_unref(Man.store);
+    /* the chosen one was deleted: the one that took its place, so that Delete can go on */
+    if (found < 0 && stay && chosen >= 0 && shown) found = MIN(chosen, (int)shown - 1);
+    if (found >= 0) {
+        GtkTreePath *p = gtk_tree_path_new_from_indices(found, -1);
+        gtk_tree_view_set_cursor(GTK_TREE_VIEW(Man.view), p, NULL, FALSE);
+        if (found < top || found > bottom) gtk_tree_view_scroll_to_cell(GTK_TREE_VIEW(Man.view), p, NULL, TRUE, 0.5, 0);
+        gtk_tree_path_free(p);
+    }
+    if (top > 0 && shown && (found < 0 || (found >= top && found <= bottom))) {
+        GtkTreePath *p = gtk_tree_path_new_from_indices(MIN(top, (int)shown - 1), -1);
+        gtk_tree_view_scroll_to_cell(GTK_TREE_VIEW(Man.view), p, NULL, TRUE, 0, 0);
+        gtk_tree_path_free(p);
     }
     char *msg = g_strdup_printf("%u of %u shown", shown, a->len);
     gtk_label_set_text(GTK_LABEL(Man.count), msg);
@@ -328,11 +360,11 @@ static void bm_changed(void) {
     update_ui();
     Tab *t = current_tab();
     if (t && g_str_equal(t->uri, "sparrow:home") && t->view) reload_current();
-    bm_manager_fill();
+    bm_manager_fill(TRUE);
 }
 
 static void bm_filter_changed(GtkWidget *w, gpointer d) {
-    if (!Man.filling) bm_manager_fill();
+    if (!Man.filling) bm_manager_fill(FALSE);
 }
 
 static char *bm_selected(void) {
@@ -360,14 +392,22 @@ static void bm_row_activated(GtkTreeView *v, GtkTreePath *p, GtkTreeViewColumn *
     bm_open(NULL, NULL);
 }
 
+static gboolean bm_fav_later(gpointer d) {
+    char *uri = Man.window ? g_object_steal_data(G_OBJECT(Man.view), "fav-of") : NULL;
+    if (uri) set_favorite(uri, g_object_get_data(G_OBJECT(Man.view), "fav") != NULL);
+    g_free(uri);
+    return G_SOURCE_REMOVE;
+}
+
 static void bm_fav_toggled(GtkCellRendererToggle *r, char *path, gpointer d) {
     GtkTreeIter it;
     if (!gtk_tree_model_get_iter_from_string(GTK_TREE_MODEL(Man.store), &it, path)) return;
     char *uri = NULL;
     gboolean fav;
     gtk_tree_model_get(GTK_TREE_MODEL(Man.store), &it, BC_URI, &uri, BC_FAV, &fav, -1);
-    set_favorite(uri, !fav);
-    g_free(uri);
+    g_object_set_data(G_OBJECT(Man.view), "fav", GINT_TO_POINTER(!fav));
+    g_object_set_data_full(G_OBJECT(Man.view), "fav-of", uri, g_free);
+    g_idle_add(bm_fav_later, NULL);     /* the list is made again: not while it handles the click */
 }
 
 static void bm_delete(GtkButton *button, gpointer d) {
@@ -510,7 +550,9 @@ static void bm_export_to(const char *path) {
         for (guint i = 0; i < a->len; i++) {
             Bm *b = a->pdata[i];
             if (g_strcmp0(b->folder, folder) != 0) continue;
-            char *l = g_markup_printf_escaped("<DT><A HREF=\"%s\">%s</A>\n", b->uri, b->title);
+            /* other browsers skip an attribute they do not know */
+            char *l = g_markup_printf_escaped(b->fav ? "<DT><A HREF=\"%s\" SPARROW_FAVORITE=\"1\">%s</A>\n"
+                                                     : "<DT><A HREF=\"%s\">%s</A>\n", b->uri, b->title);
             g_string_append(s, l);
             g_free(l);
         }
@@ -544,16 +586,26 @@ static char *bm_unescape(const char *s) {
     return g_string_free(out, FALSE);
 }
 
+enum { BM_MOST = 5000 };        /* the list is read whole each time it is needed */
+
+/* The addresses already in the list. */
+static GHashTable *bm_addresses(GPtrArray *a) {
+    GHashTable *have = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    for (guint i = 0; i < a->len; i++) g_hash_table_add(have, g_strdup(((Bm *)a->pdata[i])->uri));
+    return have;
+}
+
 /* Reads the same format; only web addresses, none twice. Returns how many were added. */
 static int bm_import_text(const char *text, GPtrArray *a) {
-    GRegex *re = g_regex_new("<h3[^>]*>(.*?)</h3>|<a\\s[^<>]*?href=\"([^\"]*)\"[^>]*>(.*?)</a>|(</dl>)",
+    GRegex *re = g_regex_new("<h3[^>]*>(.*?)</h3>|<a\\s[^<>]*?href=\"([^\"]*)\"([^>]*)>(.*?)</a>|(</dl>)",
                              G_REGEX_CASELESS | G_REGEX_DOTALL, 0, NULL);
     GMatchInfo *m = NULL;
     GPtrArray *stack = g_ptr_array_new_with_free_func(g_free);
+    GHashTable *have = bm_addresses(a);
     int added = 0;
-    for (g_regex_match(re, text, 0, &m); g_match_info_matches(m) && a->len < 5000; g_match_info_next(m, NULL)) {
+    for (g_regex_match(re, text, 0, &m); g_match_info_matches(m) && a->len < BM_MOST; g_match_info_next(m, NULL)) {
         char *folder = g_match_info_fetch(m, 1), *href = g_match_info_fetch(m, 2),
-             *title = g_match_info_fetch(m, 3), *end = g_match_info_fetch(m, 4);
+             *more = g_match_info_fetch(m, 3), *title = g_match_info_fetch(m, 4), *end = g_match_info_fetch(m, 5);
         int heading = -1;               /* a folder without a name still has an end */
         g_match_info_fetch_pos(m, 1, &heading, NULL);
         if (heading >= 0) {
@@ -564,8 +616,9 @@ static int bm_import_text(const char *text, GPtrArray *a) {
         } else if (href) {
             char *uri = bm_unescape(href), *name = bm_unescape(title ? title : "");
             if ((g_str_has_prefix(uri, "http://") || g_str_has_prefix(uri, "https://")) &&
-                strlen(uri) < 4000 && bm_index(a, uri) < 0) {
-                bm_add(a, uri, name, stack->len ? stack->pdata[stack->len - 1] : "", FALSE);
+                strlen(uri) < 4000 && g_hash_table_add(have, g_strdup(uri))) {
+                bm_add(a, uri, name, stack->len ? stack->pdata[stack->len - 1] : "",
+                       more && strstr(more, "SPARROW_FAVORITE=\"1\"") != NULL);
                 added++;
             }
             g_free(uri);
@@ -573,12 +626,14 @@ static int bm_import_text(const char *text, GPtrArray *a) {
         }
         g_free(folder);
         g_free(href);
+        g_free(more);
         g_free(title);
         g_free(end);
     }
     g_match_info_free(m);
     g_regex_unref(re);
     g_ptr_array_unref(stack);
+    g_hash_table_unref(have);
     return added;
 }
 
@@ -594,7 +649,8 @@ static void bm_import_from(const char *path) {
     GPtrArray *a = bm_load();
     int added = bm_import_text(valid, a);
     if (added) bm_save(a);
-    char *msg = g_strdup_printf("Imported %d new bookmark%s.", added, added == 1 ? "" : "s");
+    char *msg = g_strdup_printf("Imported %d new bookmark%s.%s", added, added == 1 ? "" : "s",
+        a->len >= BM_MOST ? " Sparrow keeps at most 5000, so the rest of the file was left out." : "");
     status(msg, 8);
     g_free(msg);
     g_ptr_array_unref(a);
@@ -700,7 +756,7 @@ static void show_bookmarks(void) {
     gtk_container_add(GTK_CONTAINER(Man.window), box);
     g_signal_connect(Man.search, "search-changed", G_CALLBACK(bm_filter_changed), NULL);
     g_signal_connect(Man.filter, "changed", G_CALLBACK(bm_filter_changed), NULL);
-    bm_manager_fill();
+    bm_manager_fill(FALSE);
     fit_to_screen(Man.window);
     gtk_widget_show_all(Man.window);
 }

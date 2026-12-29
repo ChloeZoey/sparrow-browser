@@ -77,7 +77,7 @@ static GList *dns_parse(const guint8 *b, int len, int type, guint *ttl) {
         pos = dns_skip_name(b, len, pos);
         if (pos >= 0) pos += 4;
     }
-    for (int i = 0; i < answers && pos >= 0 && pos < len; i++) {
+    for (int i = 0, found = 0; i < answers && pos >= 0 && pos < len && found < 16; i++) {
         pos = dns_skip_name(b, len, pos);
         if (pos < 0 || pos + 10 > len) break;
         guint t = dns_u16(b + pos), rdlen = dns_u16(b + pos + 8);
@@ -88,6 +88,7 @@ static GList *dns_parse(const guint8 *b, int len, int type, guint *ttl) {
             out = g_list_append(out, g_inet_address_new_from_bytes(
                 data, type == 1 ? G_SOCKET_FAMILY_IPV4 : G_SOCKET_FAMILY_IPV6));
             if (secs < *ttl) *ttl = secs;
+            found++;
         }
         pos += 10 + rdlen;
     }
@@ -109,13 +110,19 @@ static GList *doh_ask(const char *name, int type, guint *ttl) {
         soup_message_set_request_body_from_bytes(msg, "application/dns-message", q);
         soup_message_headers_append(soup_message_get_request_headers(msg), "Accept",
                                     "application/dns-message");
-        GBytes *answer = soup_session_send_and_read(session, msg, NULL, NULL);
+        GInputStream *answer = soup_session_send(session, msg, NULL, NULL);
         if (answer && soup_message_get_status(msg) == 200) {
-            gsize n;
-            const guint8 *data = g_bytes_get_data(answer, &n);
-            out = dns_parse(data, (int)n, type, ttl);
+            enum { MOST = 65535 };                          /* a DNS answer is never longer */
+            guint8 *data = g_malloc(MOST);
+            gsize n = 0;
+            if (g_input_stream_read_all(answer, data, MOST, &n, NULL, NULL))
+                out = dns_parse(data, (int)n, type, ttl);
+            g_free(data);
         }
-        if (answer) g_bytes_unref(answer);
+        if (answer) {
+            g_input_stream_close(answer, NULL, NULL);
+            g_object_unref(answer);
+        }
         g_object_unref(msg);
     }
     g_bytes_unref(q);
@@ -150,6 +157,22 @@ static GList *doh_resolve(const char *name) {
     g_hash_table_replace(doh_cache, g_strdup(name), e);
     g_mutex_unlock(&doh_lock);
     return found;
+}
+
+/* Names of the home network, such as "nas" or "printer.local.": the provider cannot know them,
+ * and need not hear of them. The engine leaves out the usual ones itself (doh_apply), but not
+ * names without a dot, nor those written with one at the end. */
+static gboolean home_name(const char *name) {
+    static const char *const ends[] = { ".local", ".lan", ".internal", ".home.arpa", ".localhost",
+        /* the settings page of common home routers, which only the router itself knows */
+        ".fritz.box", ".speedport.ip", ".routerlogin.net", ".tplinkwifi.net", ".router.asus.com" };
+    char *low = g_ascii_strdown(name, -1), *n = g_strconcat(".", low, NULL);
+    g_free(low);
+    for (size_t len = strlen(n); len > 1 && n[len - 1] == '.'; ) n[--len] = 0;
+    gboolean home = !strchr(n + 1, '.');
+    for (guint i = 0; i < G_N_ELEMENTS(ends); i++) home |= g_str_has_suffix(n, ends[i]);
+    g_free(n);
+    return home;
 }
 
 static gboolean read_exact(GInputStream *in, void *buf, gsize n) {
@@ -249,6 +272,8 @@ static gboolean socks_run(GThreadedSocketService *svc, GSocketConnection *c, GOb
     if (*name) {
         GInetAddress *literal = g_inet_address_new_from_string(name);
         if (literal) addresses = g_list_append(NULL, literal);
+        else if (home_name(name))
+            addresses = g_resolver_lookup_by_name(g_resolver_get_default(), name, NULL, NULL);
         else addresses = doh_resolve(name);
     }
     if (!addresses) { socks_reply(out, 4); return TRUE; }          /* host unreachable */
@@ -347,12 +372,15 @@ static void doh_ended(GObject *o, GAsyncResult *r, gpointer d) {
     g_object_unref(o);
     doh_helper = NULL;
     if (!B.win || !B.ctx) return;
-    if ((!last || now - last > 10 * G_USEC_PER_SEC) && doh_start()) {
-        doh_apply(webkit_web_context_get_website_data_manager(B.ctx));
-        if (B.pctx) doh_apply(webkit_web_context_get_website_data_manager(B.pctx));
-    } else {
+    if ((last && now - last <= 10 * G_USEC_PER_SEC) || !doh_start()) {
+        /* Anyone on this computer could now listen on the helper's port, and be sent every
+         * page asked for. On this one only root can, and nobody does. */
+        g_free(doh_uri);
+        doh_uri = g_strdup("socks5://127.0.0.1:1");
         status("Encrypted DNS has stopped, so sites cannot be opened. Restart Sparrow.", 60);
     }
+    doh_apply(webkit_web_context_get_website_data_manager(B.ctx));
+    if (B.pctx) doh_apply(webkit_web_context_get_website_data_manager(B.pctx));
     last = now;
 }
 

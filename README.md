@@ -41,6 +41,7 @@ Fedora (package names checked against Fedora 43; Sparrow has not been run on Fed
     make
     sudo make install
 
+Raspberry Pi and other ARM boards: see [Raspberry Pi and other ARM boards](docs/raspberry-pi.md).
 postmarketOS and Alpine: see [Phones and postmarketOS](docs/phones.md).
 
 Then run `sparrow`, or pick it from the menu. It also runs straight from the
@@ -61,6 +62,7 @@ Something missing, or the first start? See [Installing and first start](docs/ins
 | [Speed and memory](docs/performance.md) | what saves memory, the page cache, the graphics card, testing your computer |
 | [What was measured](docs/measurements.md) | memory and speed figures, and what was tried and dropped |
 | [Phones and postmarketOS](docs/phones.md) | installing on a phone, the phone layout |
+| [Raspberry Pi and other ARM boards](docs/raspberry-pi.md) | which system to choose, memory, video, what was tested |
 | [Security notes and limits](docs/security.md) | what Sparrow protects against, what it cannot do |
 
 For development: [tests](tests/README.md), [QA notes](QA.md) and the [QA report](QA-REPORT.md).

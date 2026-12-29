@@ -19,6 +19,7 @@ static void warm_bookmark(const char *uri, const char *title, void *d) { warm_ad
  * the connection itself without a page process, which would cost the memory this saves. */
 static gboolean warm_connections(gpointer d) {
     if (!B.ctx || !cfg_bool("warm-start", TRUE)) return G_SOURCE_REMOVE;
+    if (doh_uri) return G_SOURCE_REMOVE;    /* these lookups would go to the system's DNS, unencrypted */
     GHashTable *hosts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     char *engine = search_template();
     char *q = strchr(engine, '?');
@@ -54,7 +55,7 @@ static gboolean cache_refresh_tick(gint64 now) {
     gint64 last = state_time("cache-refreshed");
     int days = CLAMP(g_key_file_has_key(B.cfg, "browser", "cache-refresh-days", NULL)
                      ? g_key_file_get_integer(B.cfg, "browser", "cache-refresh-days", NULL) : 7, 1, 60);
-    if (last && now - last < env_seconds("SPARROW_CACHE_AGE", days * 86400L)) return FALSE;
+    if (last && last <= now + 86400 && now - last < env_seconds("SPARROW_CACHE_AGE", days * 86400L)) return FALSE;
     if (!browser_idle()) return FALSE;
     long free_mb = g_getenv("SPARROW_FREE_MB") ? atol(g_getenv("SPARROW_FREE_MB"))
                                                 : meminfo_mb("MemAvailable:");
@@ -146,6 +147,19 @@ static char *preload_autostart_path(void) {
     return g_build_filename(g_get_user_config_dir(), "autostart", "sparrow-preload.desktop", NULL);
 }
 
+/* A path as a quoted word of a desktop file's Exec= line: its own quoting, and then that of
+ * any text in such a file. */
+static char *exec_word(const char *path) {
+    GString *s = g_string_new("\"");
+    for (; *path; path++) {
+        if (*path == '\\') g_string_append(s, "\\\\\\\\");
+        else if (strchr("\"`$", *path)) g_string_append_printf(s, "\\\\%c", *path);
+        else if (*path == '%') g_string_append(s, "%%");
+        else g_string_append_c(s, *path);
+    }
+    return g_string_free(g_string_append_c(s, '"'), FALSE);
+}
+
 /* The standard autostart folder, which most desktops read. */
 static void preload_apply(gboolean on) {
     char *path = preload_autostart_path();
@@ -154,9 +168,11 @@ static void preload_apply(gboolean on) {
     } else {
         char *dir = g_path_get_dirname(path);
         g_mkdir_with_parents(dir, 0700);
+        char *self = exec_word(B.self);
         char *text = g_strdup_printf("[Desktop Entry]\nType=Application\nName=Sparrow file pre-read\n"
             "Comment=Reads Sparrow's files into memory at login so it starts faster\n"
-            "Exec=\"%s\" --preload\nNoDisplay=true\nX-GNOME-Autostart-Delay=5\n", B.self);
+            "Exec=%s --preload\nNoDisplay=true\nX-GNOME-Autostart-Delay=5\n", self);
+        g_free(self);
         g_file_set_contents(path, text, -1, NULL);
         g_free(text);
         g_free(dir);

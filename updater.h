@@ -86,6 +86,8 @@ static gboolean browser_idle(void) {
 
 static gboolean lists_due(gint64 now) {
     gint64 last = lists_updated_at(), tried = state_time("lists-tried");
+    if (last > now + 86400) last = 0;           /* the clock was wrong then: these say nothing */
+    if (tried > now + 86400) tried = 0;
     if (tried && now - tried < env_seconds("SPARROW_RETRY_SECONDS", 3600)) return FALSE;
     char *mode = cfg_str("list-update", "idle");
     gboolean due = FALSE;

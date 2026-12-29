@@ -19,7 +19,7 @@ window opens on the page used last; the shield's *Blocking settings...* opens Ad
 | Privacy and security | tracking parts in addresses, Global Privacy Control; HTTPS-only, dangerous sites; encrypted DNS; clear browsing data, empty the cache on closing |
 | Speed and memory | tabs kept loaded and the memory savers; a spare page process, loading links ahead; a faster start; cores, graphics card and threads |
 | Connection and cache | slow-connection mode; the page cache and refreshing it while idle |
-| Video | simple view for YouTube; video quality; mpv, the video helper, light video output |
+| Video | simple view for YouTube; video quality; mpv, the video helper, light video output; a board's own video decoder (ARM boards only) |
 | Your data | export and import, other browsers; what Sparrow keeps on this computer (sizes by kind) |
 | This computer | **Optimize**, the settings test and its results, live performance; setup suggestions |
 | Troubleshooting | see the special screens again; restart, run setup again, reset |
@@ -92,10 +92,12 @@ size of what arrived when they do not, so they are close, not exact.
     dark=false
     dark-invert=true         # used only when dark=true
     light-video-output=false
+    board-video-decoder=false
     clean-urls=true          # remove tracking parts from addresses
     video-quality=480        # leave out to be asked; 0 = sound only
     user-agent=
     warm-start=true          # look up search engine and bookmark addresses at start-up
+                             # (not with encrypted DNS: it would use the system's)
     cache-refresh=false      # refresh the page cache while idle, every cache-refresh-days (7)
     preload-login=false      # kept in step with the autostart file by the settings
     spare-process=false      # keep a page process ready (about 50 MB)
