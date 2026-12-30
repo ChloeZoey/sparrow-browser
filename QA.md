@@ -848,3 +848,46 @@ with normal and large text (17 point), at 800x600 and 1000x700, and on a phone's
   boards or phones.
 - Known and left: as for 0.1.3, without the file: bookmark. A broken rule in the user's own block list
   is looked at twice.
+
+## Torture tests for 0.1.5 (2026-12-29)
+Four programs of tests, kept in `tests/torture/` (see tests/README.md): hostile pages and servers, damaged
+files and full disks and killed processes, random input, random clicking; most of it also with the
+compiler's memory checks. About 15 million random inputs, 190 hostile pages, 450 damaged files, 270 kills and
+10,000 random clicks and keys. No memory error in Sparrow's reading of outside text. Found and fixed:
+- **Not starting any more.** A site's icon of 12 KB unpacked to 400-1000 MB in the browser's own process,
+  on the visit and at every start again. The browser's process does not read sites' icons any more: the page's own process, in
+  the sandbox, fetches the icon, refuses it above 1024x1024 or 512 KB, and hands over 32x32 pixels (`site-icon.h`, `icon.js`,
+  `s22.sh`). An icon of 16000x16000: under 60 MB more in the browser instead of about 1000. No logins or cookies are sent with it, or
+  an icon behind a password would open the password window. After a start that was cut short no tab is loaded (`s19.sh`).
+- **Printing.** GTK's print window ended Sparrow when something on its second page was changed while no printer was chosen
+  (`monkey-print.sh`); those pages are grey then. Several pages per side end the page's process whenever there is more than one
+  sheet, also in a program of 40 lines without Sparrow (WebKitGTK 2.54.3): no longer offered, unless the printer does it.
+  The first version of this repair ended Sparrow at every Ctrl+P on Alpine (a list of windows of which some were gone); only
+  `s20.sh` with `ON=alpine` showed it, not the memory checks on Debian. Printing is to be tested on all three systems.
+- **No way out.** Pages that asked to download or print again and again; one click that started 50 mail
+  programs or opened 40 tabs; a message of 10,000 lines; a link of several megabytes under the pointer
+  (`s20.sh`). The download question named the site on show instead of the one the file came from.
+- **Lost or damaged data.** Bookmarks after a damaged spot were gone with the next change; a session
+  file that could not be read was replaced; fetched block lists that were damaged left the blocker off;
+  a reset or import cut short by a full disk. Damaged files are kept as `.damaged`, and Sparrow says so.
+- **Being ended.** With a question or the print window open, logging out took 8 seconds and skipped the
+  clean-up. Editing a bookmark at that moment used freed memory.
+- **Standing still.** On 256-384 MB one heavy page kept the whole computer from answering for four to six
+  minutes. Sparrow now pauses it and asks (`pause.h`, `s21.sh`, `tests/torture/monkey-pause.sh`). The first
+  version left the paused process behind when Sparrow was killed; a small shell now watches over it.
+- **Memory.** Page parts without a stated size were copied into the browser only to be counted: a style
+  sheet of 200 MB took 800 MB there. They are no longer counted ("or more"). When memory runs out the
+  system now ends a page and not the browser.
+- **Typing.** An address being typed was replaced when the page changed its own address; a held Ctrl+T opened
+  tab after tab; on the phone layout Tab from the address bar led to a hidden button and no key worked.
+- **A script as a bookmark** (`javascript:`), ticked as favorite, ran in Sparrow's own start page when clicked. It could
+  not read files; now it is not a link there any more.
+- **Passwords in an address** with an odd form went to the search engine.
+- **Dark mode** showed black on dark until the whole of a slow page had arrived.
+- **Starts.** No usable home folder: a crash without a word, now a message. A second start waited for ever for a
+  Sparrow that hangs.
+- Tried and dropped: a new page process for every site (`process-swap-on-cross-site-navigation`): 40-80 MB
+  more after twelve changes of site, no faster.
+- Known and left, in the engine or GTK: a tooltip of 5 MB or a list with 20,000 entries blocks the window; about 22 KB stay
+  behind for each closed tab; 1,500 open tabs take 19 s to start and more than 8 s to close. Once or twice in several hundred ends
+  a process printed "corrupted double-linked list" while closing; it could not be brought about again.

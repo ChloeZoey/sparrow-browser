@@ -137,6 +137,33 @@ In the find bar Enter / F3 go to the next match, Shift+Enter / Shift+F3 to the
 previous one; it shows how many there are, or "Not found".
 Ctrl-click or middle-click a link opens it in a background tab.
 
+## Pages that misbehave
+
+A page cannot hold you in it. Without you clicking or typing in the page:
+- it can ask to print once, and to download again only if you did not refuse;
+- one click starts at most one other program (such as for mail) and opens at most three tabs;
+- messages that follow each other closely are hidden after the third, and one with far too much text at once.
+
+A download or print question from a tab in the background does not come up over the page you are
+reading: a download waits until you go to its tab, printing is refused. The question names the site the
+file comes from. A link for a program Sparrow does not open (`magnet:`, `zoommtg:`) leaves the page as it is
+and says so.
+
+**A page that needs more memory than there is** can make the whole computer stand still for minutes. When
+that has gone on for half a minute, Sparrow pauses the page in front: a bar above it asks whether to stop it or let
+it go on. Nothing in it is lost meanwhile, and tabs, menus and other programs answer again. Settings,
+Speed and memory, "Pause a page when the memory runs out" turns this off.
+
+**If Sparrow ended soon after its last start** (a page can need more memory than there is), the next start
+shows your tabs without loading any: click one to load it. If Sparrow is running but hangs, starting it
+again offers after half a minute to end it and start anew.
+
+## Printing
+
+**Ctrl+P**, or "Print" in the menu, opens the print window. While no printer is chosen in its list, the other pages of
+that window are grey. "Pages per side" can be used only if the printer arranges the pages itself: the web engine
+crashes when it has to do it (seen in WebKitGTK 2.54.3).
+
 ## Downloads
 
 A window opens when you agree to a download: a Sparrow carries the pages from a
@@ -183,4 +210,7 @@ Settings, **Your data**.
 Tabs show each site's icon (faded when the tab is unloaded). Measured with and
 without them, memory differed by -3 to +2 MB, within noise, so there is no
 switch. Clearing browsing data also clears the stored icons. Site icons still
-load in the "hold back all images" mode.
+load in the "hold back all images" mode. They are
+fetched without cookies and drawn by the page's own process in the sandbox. Left out are
+icons above 1024x1024 or 512 KB, SVG ones, and those on another server that does not
+allow reading them; the site's `/favicon.ico` is tried then.

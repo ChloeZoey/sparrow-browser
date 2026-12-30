@@ -61,7 +61,7 @@ static void show_error_page(Tab *t, const char *uri, int kind, const char *detai
     char *bird = sparrow_svg(64);       /* the same bird as the icon */
     char *html = g_strdup_printf(
         "<!doctype html><meta charset=utf-8><title>Can't open page</title>"
-        "<meta name=viewport content='width=device-width'>"
+        "<meta name=sparrow-page><meta name=viewport content='width=device-width'>"
         "<style>body{font:16px sans-serif;max-width:34em;margin:4em auto;padding:0 1em;"
         "line-height:1.45}h2{margin-bottom:.2em}.host{font-weight:bold;word-break:break-all}"
         ".d{color:#777;font-size:13px}a.b{display:inline-block;margin:.8em .6em 0 0;"
@@ -87,6 +87,16 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, const char 
                                GError *e, Tab *t) {
     /* A refused download, a warning page, a link for another program: the
      * page the user is on stays. */
+    if (g_error_matches(e, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_CANNOT_SHOW_URI) && !is_web(uri)) {
+        /* The engine would put a page of its own in the place of the one the link is on. */
+        char *scheme = g_uri_parse_scheme(uri), *kind = cut_text(scheme ? scheme : "?", 40);
+        char *msg = g_strdup_printf("This link (\"%s:\") is for another program. Sparrow can't open it.", kind);
+        status(msg, 10);
+        g_free(msg);
+        g_free(kind);
+        g_free(scheme);
+        return TRUE;
+    }
     if (!(is_web(uri) || g_str_has_prefix(uri, "file:")) ||
         g_error_matches(e, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
         (e->domain == WEBKIT_POLICY_ERROR && e->code != WEBKIT_POLICY_ERROR_CANNOT_USE_RESTRICTED_PORT) ||
@@ -100,7 +110,7 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, const char 
     int kind = ERR_OTHER;
     const char *m = e->message ? e->message : "";
     /* The system's own error codes first; its messages are in the user's language. */
-    if (e->domain == WEBKIT_POLICY_ERROR) kind = ERR_PORT;
+    if (e->domain == WEBKIT_POLICY_ERROR) kind = is_web(uri) ? ERR_PORT : ERR_OTHER;
     else if (g_error_matches(e, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_FILE_DOES_NOT_EXIST) ||
              (g_str_has_prefix(uri, "file:") && g_error_matches(e, G_IO_ERROR, G_IO_ERROR_NOT_FOUND)))
         kind = ERR_FILE;

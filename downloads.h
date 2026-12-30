@@ -598,6 +598,16 @@ static void dm_add(WebKitDownload *dl, const char *path, const char *name) {
     dm_show();                      /* like the old dialog, it appears when a download starts */
 }
 
+/* A session of days: the oldest finished ones leave the list (not the disk), as every row
+ * takes memory and time. */
+static void dm_trim(void) {
+    int left = 40;
+    for (GList *l = DM.items, *next; l; l = next) {
+        next = l->next;
+        if (((Dl *)l->data)->state != DL_ACTIVE && --left < 0) dm_forget(l->data);
+    }
+}
+
 static gboolean dm_hide_later(gpointer unused) {
     if (DM.win && !dm_active_count()) gtk_widget_hide(DM.win);
     return G_SOURCE_REMOVE;
@@ -617,6 +627,7 @@ static void dm_ended(WebKitDownload *dl, int state, const char *error) {
     g_free(d->error);
     d->error = error ? g_strdup(error) : NULL;
     dm_describe(d);
+    dm_trim();
     dm_summary();
     if (!dm_active_count() && DM.win && gtk_widget_get_visible(DM.win) &&
         gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(DM.close_when_done)) && state == DL_DONE) {

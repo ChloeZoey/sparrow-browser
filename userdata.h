@@ -109,7 +109,11 @@ static void data_message(GtkWindow *over, const char *title, const char *detail)
     if (!B.win) return;             /* Sparrow is ending */
     GtkWidget *d = gtk_message_dialog_new(over, GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         GTK_MESSAGE_INFO, GTK_BUTTONS_CLOSE, "%s", title);
-    if (detail) gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", detail);
+    if (detail) {
+        char *part = cut_text(detail, 600);         /* its button must stay on the screen */
+        gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", part);
+        g_free(part);
+    }
     g_object_ref(d);                /* it may go with its window while shown */
     gtk_dialog_run(GTK_DIALOG(d));
     gtk_widget_destroy(d);
@@ -237,10 +241,10 @@ static void on_import_data(GtkButton *button, gpointer folder) {
     if (parts) {
         const char *args[] = { "stage", src, B.confdir, B.datadir, parts, NULL };
         char *out = userdata_run(args, &why);
-        if (out) {
-            char *marker = g_build_filename(B.datadir, "restore-requested", NULL);
-            g_file_set_contents(marker, "yes\n", -1, NULL);
-            g_free(marker);
+        if (out && !leave_note("restore-requested")) {
+            data_message(front_window(), "The import did not work.",
+                         "The disk is full or cannot be written to. Nothing was changed.");
+        } else if (out) {
             restart_sparrow(AFTER_RESTORE);
         } else {
             data_message(front_window(), "The import did not work.", why);
@@ -312,7 +316,9 @@ static int sql_says_ok(void *ok, int n, char **cell, char **name) {
     return 0;
 }
 
-static void check_cookie_file(const char *path) {
+/* A database the engine keeps. missing: a query that says "ok" if no entry lacks a part. */
+static gboolean remove_damaged(const char *path, const char *missing) {
+    gboolean damaged = FALSE;
     void *self = dlopen(NULL, RTLD_LAZY), *db = NULL;
     int (*sql_open)(const char *, void **, int, const char *);
     int (*sql_run)(void *, const char *, int (*)(void *, int, char **, char **), void *, char **);
@@ -325,20 +331,32 @@ static void check_cookie_file(const char *path) {
         gboolean whole = FALSE, filled = FALSE;
         int r = sql_open(path, &db, READWRITE, NULL);
         if (r == 0) r = sql_run(db, "PRAGMA quick_check(1)", sql_says_ok, &whole, NULL);
-        cookies_damaged = r == CORRUPT || r == NOT_A_DATABASE || (r == 0 && !whole);
-        if (!cookies_damaged && r == 0 &&           /* a new file has no table yet: an error, and fine */
-            sql_run(db, "SELECT CASE WHEN EXISTS (SELECT 1 FROM moz_cookies WHERE name IS NULL OR "
-                        "value IS NULL OR host IS NULL OR path IS NULL) THEN 'no' ELSE 'ok' END",
-                    sql_says_ok, &filled, NULL) == 0) cookies_damaged = !filled;
+        damaged = r == CORRUPT || r == NOT_A_DATABASE || (r == 0 && !whole);
+        if (!damaged && r == 0 && missing &&        /* a new file has no table yet: an error, and fine */
+            sql_run(db, missing, sql_says_ok, &filled, NULL) == 0) damaged = !filled;
         sql_close(db);
     }
     if (self) dlclose(self);
     static const char *const side[] = { "", "-journal", "-wal", "-shm" };
-    for (guint i = 0; cookies_damaged && i < G_N_ELEMENTS(side); i++) {
+    for (guint i = 0; damaged && i < G_N_ELEMENTS(side); i++) {
         char *file = g_strconcat(path, side[i], NULL);
         g_unlink(file);
         g_free(file);
     }
+    return damaged;
+}
+
+static void check_cookie_file(const char *path) {
+    cookies_damaged = remove_damaged(path,
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM moz_cookies WHERE name IS NULL OR "
+        "value IS NULL OR host IS NULL OR path IS NULL) THEN 'no' ELSE 'ok' END");
+}
+
+/* Which sites asked for https only. Damaged, it would never be written again; sites say so
+ * anew with each answer. */
+static void check_https_file(const char *path) {
+    if (remove_damaged(path, NULL))
+        g_printerr("sparrow: the list of https-only sites was damaged; it starts anew\n");
 }
 
 /* ---------- from other browsers ---------- */
@@ -421,9 +439,11 @@ static int add_cookies(const char *tsv) {
                 soup_cookie_set_expires(k, until);
                 soup_cookie_set_secure(k, f[5][0] == '1');
                 soup_cookie_set_http_only(k, f[6][0] == '1');
-                /* "None" is only accepted for secure cookies; the engine drops others. */
-                soup_cookie_set_same_site_policy(k, f[7][0] == '2' ? SOUP_SAME_SITE_POLICY_STRICT
-                    : f[7][0] != '1' && f[5][0] == '1' ? SOUP_SAME_SITE_POLICY_NONE
+                /* 0 none, 1 lax, 2 strict; 256: the site did not say, which counts as lax.
+                 * "None" is only accepted for secure cookies; the engine drops others. */
+                int same = atoi(f[7]);
+                soup_cookie_set_same_site_policy(k, same == 2 ? SOUP_SAME_SITE_POLICY_STRICT
+                    : same == 0 && f[5][0] == '1' ? SOUP_SAME_SITE_POLICY_NONE
                     : SOUP_SAME_SITE_POLICY_LAX);
                 webkit_cookie_manager_add_cookie(cm, k, NULL, NULL, NULL);
                 added++;

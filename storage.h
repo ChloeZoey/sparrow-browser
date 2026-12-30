@@ -153,7 +153,7 @@ static int storage_category(const char *folder, const char *name) {
     if (g_str_has_prefix(name, "cookies.sqlite")) return SC_COOKIES;
     if (cache) {
         if (g_str_equal(name, "filters")) return SC_RULES;
-        if (g_str_equal(name, "favicons")) return SC_ICONS;
+        if (g_str_equal(name, "favicons") || g_str_equal(name, "tab-icons")) return SC_ICONS;
         return SC_CACHE;
     }
     if (data) {

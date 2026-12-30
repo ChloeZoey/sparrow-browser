@@ -18,6 +18,12 @@ REL=$(cd "$(dirname "$0")" && pwd); PROJ=$(dirname "$REL")      # not R: env.sh 
 B="${SPARROW_BOOKWORM:-$HOME/.cache/sparrow-bookworm}$suffix"; S="$B/root"
 KEY=/usr/share/keyrings/debian-archive-keyring.gpg
 
+# Debian 12's packages, whatever system this is
+apt() { apt-get -o Dir::Etc::sourcelist="$B/etc/sources.list" -o Dir::Etc::sourceparts="$B/etc/parts" \
+    -o Dir::Etc::preferences=/dev/null -o Dir::Etc::preferencesparts="$B/etc/parts" \
+    -o Dir::State="$B" -o Dir::State::status="$B/status" -o Dir::State::lists="$B/lists" \
+    -o Dir::Cache="$B" -o Dir::Cache::archives="$B/archives" -o APT::Architecture=$ARCH \
+    -o APT::Architectures=$ARCH "$@"; }
 if [ ! -f "$B/ready" ]; then
     rm -rf "$B"; mkdir -p "$B/lists/partial" "$B/archives/partial" "$B/etc/parts" "$S"
     : > "$B/status"                         # as if nothing at all were installed
@@ -25,11 +31,6 @@ if [ ! -f "$B/ready" ]; then
       echo "deb [signed-by=$KEY] http://deb.debian.org/debian bookworm-updates main"
       echo "deb [signed-by=$KEY] http://security.debian.org/debian-security bookworm-security main"
     } > "$B/etc/sources.list"
-    apt() { apt-get -o Dir::Etc::sourcelist="$B/etc/sources.list" -o Dir::Etc::sourceparts="$B/etc/parts" \
-        -o Dir::Etc::preferences=/dev/null -o Dir::Etc::preferencesparts="$B/etc/parts" \
-        -o Dir::State="$B" -o Dir::State::status="$B/status" -o Dir::State::lists="$B/lists" \
-        -o Dir::Cache="$B" -o Dir::Cache::archives="$B/archives" -o APT::Architecture=$ARCH \
-        -o APT::Architectures=$ARCH "$@"; }
     apt update
     list=$(apt install --simulate --no-install-recommends libwebkit2gtk-4.1-dev libc6-dev \
                libgcc-12-dev | awk '/^Inst/{print $2}')
@@ -43,6 +44,12 @@ if [ ! -f "$B/ready" ]; then
     done
     rm -rf "$B/archives" "$B/lists" "$B"/*cache.bin         # only the unpacked tree is needed
     touch "$B/ready"
+fi
+
+if [ $ARCH = amd64 ] && [ ! -e "$S/usr/bin/sh" ]; then      # a shell, for the tests on this tree
+    mkdir -p "$B/lists/partial" "$B/archives/partial"; apt update
+    (cd "$B/archives" && apt download dash && dpkg-deb --fsys-tarfile dash_*.deb | tar -x --keep-directory-symlink -C "$S")
+    ln -sfn dash "$S/usr/bin/sh"; rm -rf "$B/archives" "$B/lists" "$B"/*cache.bin
 fi
 
 if [ $ARCH = arm64 ] && [ ! -f "$B/cross-ready" ]; then     # the compiler, from this system's Debian

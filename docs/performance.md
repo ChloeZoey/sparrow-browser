@@ -42,6 +42,7 @@
 | System memory allocator (Speed and memory) | 5-15 MB less on light pages; 12 MB more on BBC News, 160 MB more on a script-heavy page | 10-40% more processor time; rarely worth it |
 | Block scripts from other sites (Page content) | 60-100 MB on news pages, none on Wikipedia | comments, sign-in and payment boxes often break |
 | Load embedded boxes when clicked (Page content) | about 180 MB on a page with two embedded videos | verification and map boxes need a click |
+| Pause a page when the memory runs out (Speed and memory; on) | the computer answers again within seconds instead of minutes | you decide whether to stop the page |
 | Simple view for YouTube (Video) | search results: about 240 MB instead of 600-650 MB | no comments or subscriptions |
 
 ## Page cache
@@ -215,6 +216,9 @@ right copies the figures as text, for a report. It updates every two seconds whi
 costs nothing when closed. Memory is PSS (shared memory counted fairly).
 
 ## Making a weak machine cope
+
+How much is needed: 1 GB is comfortable, 512 MB opens any site one at a time, 256 MB (or 192 MB with zram)
+is enough for light ones. See [How little memory is enough](measurements.md#how-little-memory-is-enough).
 
 - Use compressed swap (zram): `sudo apt install zram-tools`. On a machine with
   under 1 GB this matters more than anything the browser can do. Keep some disk

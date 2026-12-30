@@ -46,7 +46,7 @@ def copy_file(src, dst):
     """A consistent copy, also of a database that is being written to."""
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     if is_sqlite(src):
-        a = sqlite3.connect("file:%s?mode=ro" % src.replace("?", "%3f").replace("#", "%23"), uri=True)
+        a = sqlite3.connect("file:%s?mode=ro" % src.replace("%", "%25").replace("?", "%3f").replace("#", "%23"), uri=True)
         b = sqlite3.connect(dst)
         with b:
             a.backup(b)
@@ -133,6 +133,9 @@ def export(confdir, datadir, dest, form, parts):
                         for name in names:
                             p = os.path.join(root, name)
                             z.write(p, os.path.relpath(p, tmp))
+                    z.close()
+                    raw.flush()
+                    os.fsync(raw.fileno())
                 os.replace(part_file, dest)
             except BaseException:          # a full disk: leave no half export behind
                 os.unlink(part_file)
@@ -144,8 +147,13 @@ def export(confdir, datadir, dest, form, parts):
             while os.path.lexists(out):
                 n += 1
                 out = "%s-%d" % (base, n)
-            shutil.copytree(tmp, out)
-            os.chmod(out, 0o700)
+            try:
+                shutil.copytree(tmp, out)
+                os.chmod(out, 0o700)
+            except OSError as e:           # as above; one reason is enough, not one for every file
+                shutil.rmtree(out, ignore_errors=True)
+                why = e.args[0][0][2] if isinstance(e, shutil.Error) and e.args and e.args[0] else e
+                fail("The export could not be written: %s" % str(why)[:300])
             print(out)
 
 
@@ -176,7 +184,7 @@ class Export:
         if os.path.islink(p) or not os.path.isfile(p):
             raise OSError("not a file")
         with open(p, "rb") as f:
-            return f.read(LIMIT)
+            return f.read(min(LIMIT, os.fstat(f.fileno()).st_size + 1))   # that much is set aside
 
     def open(self, name):
         return self.zip.open(name) if self.zip else open(os.path.join(self.root, name), "rb")
@@ -305,11 +313,11 @@ def web(url):
 
 
 def clean(s):
-    return " ".join(str(s or "").split())
+    return " ".join(str(s or "").replace("\0", " ").split())
 
 
 def emit(url, title, folder, fav):
-    if web(url) and not any(c in url for c in "\t\r\n"):
+    if web(url) and not any(c in url for c in "\t\r\n\0"):
         print("%s\t%s\t%s\t%d" % (url, clean(title), clean(folder), fav))
 
 
@@ -386,7 +394,7 @@ def cookies(path):
             if expiry > 10 ** 11:                          # newer versions use milliseconds
                 expiry //= 1000
             cells = [host, p, name, value]
-            if expiry <= now or any(not isinstance(c, str) or "\t" in c or "\n" in c or "\ufffd" in c
+            if expiry <= now or any(not isinstance(c, str) or "\t" in c or "\n" in c or "\0" in c or "\ufffd" in c
                                     for c in cells):
                 continue
             print("\t".join(cells + [str(expiry), str(int(bool(secure))), str(int(bool(only))),
@@ -412,7 +420,7 @@ def main(argv):
             cookies(argv[1])
         else:
             fail("unknown command")
-    except (OSError, sqlite3.Error, ValueError, KeyError, IndexError, zipfile.BadZipFile) as e:
+    except Exception as e:                 # a damaged file can bring any of a dozen kinds
         fail("%s: %s" % (type(e).__name__, e))
 
 

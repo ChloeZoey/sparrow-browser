@@ -36,29 +36,48 @@ static void bm_add(GPtrArray *a, const char *uri, const char *title, const char 
 }
 
 static gboolean bm_unreadable;          /* there is a file, but the last look could not read it */
+static gboolean bm_damaged;             /* it holds lines that are no bookmarks */
 
 static GPtrArray *bm_load(void) {
     GPtrArray *a = g_ptr_array_new_with_free_func(bm_free);
     char *p = bookmarks_path(), *s = NULL;
+    gsize size = 0;
     GError *e = NULL;
-    gboolean got = g_file_get_contents(p, &s, NULL, &e);
+    gboolean got = g_file_get_contents(p, &s, &size, &e);
     bm_unreadable = !got && !g_error_matches(e, G_FILE_ERROR, G_FILE_ERROR_NOENT);
+    bm_damaged = FALSE;
     g_clear_error(&e);
-    if (got) {
-        char **lines = g_strsplit(s, "\n", -1);
-        for (int i = 0; lines[i]; i++) {
-            if (!g_utf8_validate(lines[i], -1, NULL)) continue;
-            char **f = g_strsplit(lines[i], "\t", 4);
-            guint n = g_strv_length(f);
-            if (n >= 2 && *f[0])
-                bm_add(a, f[0], f[1], n > 2 ? f[2] : "", n > 3 ? f[3][0] == '1' : n == 2);
-            g_strfreev(f);
-        }
-        g_strfreev(lines);
-        g_free(s);
+    /* line by line, by length: after a power cut there may be zeros in the middle */
+    for (gsize i = 0; i < size;) {
+        const char *end = memchr(s + i, '\n', size - i);
+        gsize n = end ? (gsize)(end - s) - i : size - i;
+        char *line = g_strndup(s + i, n);
+        char **f = g_strsplit(line, "\t", 4);
+        guint cells = g_strv_length(f);
+        if (strlen(line) == n && g_utf8_validate(line, -1, NULL) && cells >= 2 && *g_strstrip(f[0]))
+            bm_add(a, f[0], f[1], cells > 2 ? f[2] : "", cells > 3 ? f[3][0] == '1' : cells == 2);
+        else if (n)
+            bm_damaged = TRUE;
+        g_strfreev(f);
+        g_free(line);
+        i += n + 1;
     }
+    g_free(s);
     g_free(p);
     return a;
+}
+
+/* What could not be read would be gone with the next change: the file is kept once as it was. */
+static gboolean bm_keep_damaged(void) {
+    char *p = bookmarks_path(), *kept = g_strconcat(p, ".damaged", NULL);
+    GFile *from = g_file_new_for_path(p), *to = g_file_new_for_path(kept);
+    gboolean ok = g_file_copy(from, to, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, NULL);
+    if (ok) status("Some of your bookmarks were damaged. The file was kept as \"bookmarks.damaged\".", 20);
+    g_object_unref(from);
+    g_object_unref(to);
+    g_free(kept);
+    g_free(p);
+    return ok;
 }
 
 static gboolean bm_save(GPtrArray *a) {
@@ -66,6 +85,11 @@ static gboolean bm_save(GPtrArray *a) {
         status("Your bookmarks file cannot be read, so nothing was changed.", 8);
         return FALSE;
     }
+    if (bm_damaged && !bm_keep_damaged()) {
+        status("Could not save the bookmarks. Is the disk full?", 8);
+        return FALSE;
+    }
+    bm_damaged = FALSE;
     GString *s = g_string_new(NULL);
     for (guint i = 0; i < a->len; i++) {
         Bm *b = a->pdata[i];
@@ -382,7 +406,7 @@ static void bm_open(GtkButton *b, gpointer new_tab) {
     char *to = resolve_input(uri);
     Tab *t = current_tab();
     if (new_tab || !t) tab_new(to, TRUE);
-    else tab_go(t, to);
+    else user_goes(t, to);
     g_free(to);
     g_free(uri);
     gtk_window_present(GTK_WINDOW(B.win));
@@ -443,6 +467,7 @@ static void bm_edit(GtkButton *button, gpointer d) {
     GtkWidget *dlg = gtk_dialog_new_with_buttons("Edit bookmark", GTK_WINDOW(Man.window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         "_Cancel", GTK_RESPONSE_CANCEL, "_Save", GTK_RESPONSE_ACCEPT, NULL);
+    g_object_ref(dlg);                  /* it may go with its window, when Sparrow is told to end */
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
     GtkWidget *grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
@@ -501,6 +526,7 @@ static void bm_edit(GtkButton *button, gpointer d) {
         bm_changed();
     }
     gtk_widget_destroy(dlg);
+    g_object_unref(dlg);
     g_free(uri);
 }
 
@@ -598,7 +624,7 @@ static GHashTable *bm_addresses(GPtrArray *a) {
 /* Reads the same format; only web addresses and local files, none twice. Returns how many were added. */
 static int bm_import_text(const char *text, GPtrArray *a) {
     GRegex *re = g_regex_new("<h3[^>]*>(.*?)</h3>|<a\\s[^<>]*?href=\"([^\"]*)\"([^>]*)>(.*?)</a>|(</dl>)",
-                             G_REGEX_CASELESS | G_REGEX_DOTALL, 0, NULL);
+                             G_REGEX_CASELESS | G_REGEX_DOTALL | G_REGEX_RAW, 0, NULL);  /* RAW: else it is very slow */
     GMatchInfo *m = NULL;
     GPtrArray *stack = g_ptr_array_new_with_free_func(g_free);
     GHashTable *have = bm_addresses(a);

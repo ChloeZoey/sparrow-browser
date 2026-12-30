@@ -4,10 +4,13 @@
  * image requests before they are sent, so a held-back image costs no network
  * traffic and no memory. images.js marks the ones to fetch with "#sw-ok".
  * (The engine's content blocker cannot do this: it never sees "#...".) */
+#define _GNU_SOURCE             /* memfd_create */
 #include <webkit2/webkit-web-extension.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <sys/prctl.h>
+#include <sys/mman.h>
 #include "clean.h"
 #include "https.h"
 
@@ -208,7 +211,19 @@ static void on_form(WebKitWebPage *page, WebKitDOMElement *form, WebKitFormSubmi
     g_object_unref(f);
 }
 
+static void close_mark(gpointer fd) { close(GPOINTER_TO_INT(fd)); }
+
+/* An empty, named file in memory, by which the browser finds the process of a page: in the
+ * sandbox a process does not know its own number (see pause.h). */
+static void mark_page(WebKitWebPage *page) {
+    char *name = g_strdup_printf("sparrow-page-%" G_GUINT64_FORMAT, webkit_web_page_get_id(page));
+    int fd = memfd_create(name, MFD_CLOEXEC);
+    if (fd > 0) g_object_set_data_full(G_OBJECT(page), "mark", GINT_TO_POINTER(fd), close_mark);
+    g_free(name);
+}
+
 static void on_page(WebKitWebExtension *ext, WebKitWebPage *page, gpointer world) {
+    mark_page(page);
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     g_signal_connect(page, "console-message-sent", G_CALLBACK(on_console), NULL);
     g_signal_connect(page, "will-submit-form", G_CALLBACK(on_form), NULL);
@@ -281,6 +296,14 @@ G_MODULE_EXPORT void webkit_web_extension_initialize_with_user_data(WebKitWebExt
     /* The browser turned huge memory pages off for its processes; a page process on a
      * computer with memory to spare takes them back, for faster scripts (see main()). */
     if (g_getenv("SPARROW_PAGE_HUGE_PAGES")) prctl(PR_SET_THP_DISABLE, 0, 0, 0, 0);
+    /* When the computer runs out of memory the system ends the program with the highest score.
+     * Let that be a page, which can be loaded again, and not the browser with all its tabs or
+     * the user's other programs. Any program may raise its own score. */
+    int fd = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        if (write(fd, "500", 3) != 3) g_debug("no out-of-memory score");
+        close(fd);
+    }
     g_signal_connect(ext, "user-message-received", G_CALLBACK(on_browser_message), NULL);
     g_signal_connect(ext, "page-created", G_CALLBACK(on_page),
                      webkit_script_world_new_with_name("sparrow"));

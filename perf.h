@@ -232,7 +232,7 @@ static gboolean perf_refresh(gpointer d) {
         if (((Tab *)l->data)->view) loaded++; else asleep++;
     figure(F_TABS, g_strdup_printf("%d loaded, %d asleep", loaded, asleep),
         g_strdup_printf("Up to %d stay%s loaded", B.max_live, B.max_live == 1 ? "s" : ""));
-    figure(F_DOWN, g_format_size(B.bytes_total), g_strdup("Since Sparrow started"));
+    figure(F_DOWN, received(B.bytes_total, B.unsized), g_strdup("Since Sparrow started"));
     char *drawn = NULL;
     const char *card = graphics_state(&drawn);
     figure(F_GFX, g_strdup(card), drawn);
@@ -263,7 +263,7 @@ static gboolean perf_refresh(gpointer d) {
         if (t->view && t->process_tag) g_hash_table_add(seen, &t->process_tag);
         char *mem = !t->view ? g_strdup("none") : !t->pss_kb ? g_strdup("...")
                   : shared ? g_strdup("shared") : kb_text(t->pss_kb);
-        char *data = g_format_size(t->bytes);
+        char *data = received(t->bytes, t->unsized);
         char *title = g_utf8_make_valid(t->title && *t->title ? t->title : t->uri, -1);
         char *host = is_web(t->uri) ? host_of(t->uri) : g_strdup("Sparrow page");
         guint64 kept_cache = 0, kept_data = 0;
@@ -511,6 +511,7 @@ static void show_performance(void) {
     GtkTreeSortable *sort = GTK_TREE_SORTABLE(P.store);
     gtk_tree_sortable_set_sort_column_id(sort, 4, GTK_SORT_DESCENDING);
     P.list = gtk_tree_view_new_with_model(GTK_TREE_MODEL(P.store));
+    g_object_unref(P.store);                /* the list keeps it */
     const char *names[] = { "", "Tab", "State", "Memory", NULL, "Downloaded", NULL, "On disk" };
     for (int i = 0; i < 8; i++) {
         if (!names[i]) continue;

@@ -25,6 +25,21 @@ security audit, so read the code before relying on it for anything important.
 - **Private tabs, bookmarks, downloads,** and import from other browsers.
 - **Fits phones:** a layout for small touch screens, and it builds on postmarketOS.
 
+## System requirements
+
+| | Absolute minimum | Recommended |
+|---|---|---|
+| **Memory** | 256 MB with compressed swap (zram) and nothing but a window manager: light sites, one at a time | 1 GB, or 2 GB with a full desktop such as GNOME or KDE |
+| **Processor** | one 64-bit core: a PC from about 2006 (Core 2), or 64-bit ARM (Raspberry Pi 3) | two cores or more |
+| **Disk** | 150 MB for Sparrow and its block lists, and the web engine if it is not there yet; a whole small Debian with Sparrow takes 1.2 GB | 1 GB free |
+| **Screen** | 800x600, or 360x720 on a phone | 1024x768 or larger |
+| **System** | Debian 12, antiX 23, or postmarketOS / Alpine, with WebKitGTK 4.1 | the same, kept up to date |
+
+With 512 MB nearly any site opens, one at a time. With 256 MB heavy news sites and video sites do not,
+and without the compressed swap ads are not blocked. The memory figures were measured on small emulated
+computers, not on real old ones ([details](docs/measurements.md#how-little-memory-is-enough)). The
+recommended column is an estimate from them.
+
 ## Install
 
 Debian, antiX and relatives:

@@ -34,7 +34,7 @@ ext/sparrow-images.so: images-ext.c clean.h https.h
 		$$(pkg-config --cflags webkit2gtk-web-extension-4.1) $< -o $@ \
 		$(HARDENLD) $(LDFLAGS) $$(pkg-config --libs webkit2gtk-web-extension-4.1)
 
-sparrow: sparrow.c images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h portal.h lighter.h bangs.h optimize.h speedups.h bookmarks.h userdata.h graphics.h clean.h system-check.h deps.h benchmark.h benchmark-ui.h menus.h errors.h perf.h downloads.h storage.h art.h https.h doh.h updater.h
+sparrow: sparrow.c images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h icon.js.h portal.h lighter.h bangs.h optimize.h speedups.h bookmarks.h userdata.h graphics.h clean.h system-check.h deps.h benchmark.h benchmark-ui.h menus.h errors.h perf.h pause.h site-icon.h downloads.h storage.h art.h https.h doh.h updater.h
 	$(CC) $(CFLAGS) $(HARDEN) -fPIE -pie $(WARN) $(CPPFLAGS) $$(pkg-config --cflags $(PKGS)) $< -o $@ \
 		$(HARDENLD) -Wl,--gc-sections -Wl,--as-needed $(LDFLAGS) $$(pkg-config --libs $(PKGS)) -lm
 
@@ -82,6 +82,6 @@ uninstall:
 	-test -n "$(DESTDIR)" || gtk-update-icon-cache -q -t -f "$(PREFIX)"/share/icons/hicolor
 
 clean:
-	rm -rf sparrow images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h ext
+	rm -rf sparrow images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h icon.js.h ext
 
 .PHONY: all filters install install-files uninstall clean

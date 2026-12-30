@@ -70,7 +70,7 @@ export SPARROW_DISPLAY=:$n
 trap 'kill $XV $S1 $S2 2>/dev/null || true; sleep 2; [ -n "$KEEP" ] || rm -rf "$W"/prof-* "$W"/shared-cache "$W"/proj' EXIT
 sleep 2
 kill -0 $XV && kill -0 $S1 && kill -0 $S2 || { echo "the screen or a test server did not start; see $W/*.log"; exit 1; }
-list=${*:-t4 t1 t2 t3 i1 i2 f1 l1 t7 y3 sf sf3 cu2 d1 yt2 s5 s6 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 post dl gate}
+list=${*:-t4 t1 t2 t3 i1 i2 f1 l1 t7 y3 sf sf3 cu2 d1 yt2 s5 s6 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19 s20 s21 s22 post dl gate}
 cd "$W"; : > app.log
 printf '0.0.0.0 127.0.0.1\n' > mine2.txt            # cu2: a user's own list naming the test server
 : > gate.out                                        # gate

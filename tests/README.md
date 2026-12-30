@@ -23,11 +23,12 @@ the work folder it names. The tests print what happened rather than pass or fail
 `regression/reference-output.txt`, the last complete run printed in full, from before several
 later features (the `i2` section was added on 2026-12-03). Memory figures, process numbers and live web pages differ between runs.
 
-The `s` tests are about security and faults found in reviews; `s12` to `s18` cover disguised names,
+The `s` tests are about security and faults found in reviews; `s12` to `s22` cover disguised names,
 typed files, error kinds, uploads, what mpv is started with, block lists that were interrupted
 or cut short, a damaged cookie file, moving site data to another profile, being ended by
 the system, popups, pages being printed, where windows open (also with large
-text), and the buttons of "How Sparrow is running".
+text), the buttons of "How Sparrow is running", starts under bad conditions (damaged files, no home
+folder, a Sparrow that hangs), what a page may do with one click, pausing a page when memory runs out, and sites' icons.
 
 These scripts were recovered from the work logs after a restart deleted the originals.
 Newer features (most of the bookmarks window, data export and import, graphics settings, the built-in
@@ -38,6 +39,11 @@ test's window) have no test here.
 - titles of live YouTube pages and videos, memory figures, process numbers and CPU lines
 - `i1`: `logo.svg` listed once where the reference lists it twice (cause not looked into)
 - `t7`: "compiled annoy sets" with the option off depends on what is already in the shared cache
+- `s19` to `s22`: not in the reference yet, so every line shows. In `s19` Sparrow is killed on purpose, and a page
+  process may then print CRITICAL lines (`process:2`). With `ON=` every start has a system of its own: a note is
+  left (1), and the second start knows nothing of the first
+- `s16` run without `t4` before it meets the first start's preparation: its first two lines differ
+- `t1`, `t2` need the network for "blocker on"
 - `sf3`: one line is worded differently
 - pages that cannot be opened are titled "Can't open page" (error pages came later)
 - `s12` with ON=debian12 or alpine: "load error 3" (offline) where the network is cut off; the
@@ -57,6 +63,21 @@ first recovery lost a shared cache setting, two input files and five edits that 
                                             searches (DARK=1 for dark mode, PAGES="0 2" for some)
 
 Both need `release/make-zip.py` (or `build-prebuilt.sh`) run first, or they test an old program.
+
+## Torture tests
+    tests/torture/pages.sh [group...]       about 190 hostile pages and broken servers
+    tests/torture/broken.sh [part]          damaged files, full disks, killed processes, odd systems
+    tests/torture/fuzz.sh [seconds]         random input for everything that reads text from outside
+    tests/torture/monkey.sh SECONDS SEED    random clicking and typing in Sparrow's own windows
+    tests/torture/endure.sh                 long use: memory, processor, disk writes over hours of tabs
+    tests/torture/small.sh MB NAME SCRIPT   a whole small computer (QEMU, no hardware help needed)
+
+Each runs in a cage (`cage.sh`, bubblewrap): an empty home in memory, a read-only system, no network,
+no way to your own profile or screen, a limit on memory. Nothing is asserted: read what they print.
+`build.sh` makes a version with the compiler's memory checks; use it with `BIN=`. Copy the program somewhere
+else first if you go on building. The small computer needs `small-disk.sh` once (200 MB of downloads)
+and `small.sh prepare`; it is about 27 times slower than the computer it runs on, so compare its times
+only with its own run at 1024 MB.
 
 ## Graphics card
     tests/gpu/run.sh check | bench | start

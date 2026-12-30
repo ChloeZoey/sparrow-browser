@@ -37,6 +37,15 @@
   if (document.readyState === 'complete') {
     check();                            // run on a finished page: decide now
   } else {
+    // A long page on a slow connection is read while it arrives.
+    let wait = 250;
+    const early = () => {
+      if (document.readyState !== 'loading') return;
+      if (document.body && document.body.childElementCount) check();
+      wait = Math.min(wait * 2, 8000);
+      setTimeout(early, wait);
+    };
+    setTimeout(early, wait);
     addEventListener('DOMContentLoaded', check);
     addEventListener('load', () => { check(); setTimeout(check, 1500); });
   }

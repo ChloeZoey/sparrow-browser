@@ -65,7 +65,7 @@ static void act_copy_link(const char *uri) {
 
 static void act_open_here(const char *uri) {
     Tab *t = current_tab();
-    if (t) tab_go(t, uri);      /* an address on the danger list gets its warning */
+    if (t) user_goes(t, uri);   /* an address on the danger list gets its warning */
 }
 
 static void act_save(const char *uri) {

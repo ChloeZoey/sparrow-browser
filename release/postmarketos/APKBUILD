@@ -5,7 +5,7 @@
 #   doas apk add ~/packages/*/*/sparrow-browser-*.apk         (packages/<folder>/<arch>/)
 # "sh install.sh" in the main folder does the same without making a package.
 pkgname=sparrow-browser
-pkgver=0.1.4
+pkgver=0.1.5
 pkgrel=0
 pkgdesc="Light web browser for old computers and phones"
 url="https://github.com/ChloeZoey/sparrow-browser"

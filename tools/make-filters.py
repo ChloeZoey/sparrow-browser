@@ -31,7 +31,7 @@ SECURITY = {
     "phishing": "https://malware-filter.gitlab.io/malware-filter/phishing-filter-hosts.txt",
     "malware": "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt",
 }
-HOSTS_LINE = re.compile(r"^(?:0\.0\.0\.0|127\.0\.0\.1|::1?)\s+(\S+)")
+HOSTS_LINE = re.compile(r"^(?:0\.0\.0\.0|127\.0\.0\.1|::1?)\s+([^#]+)")       # one name or more
 CLEAN = "https://rules2.clearurls.xyz/data.minify.json"
 LOCAL = {"localhost", "localhost.localdomain", "local", "broadcasthost", "0.0.0.0",
          "ip6-localhost", "ip6-loopback"}
@@ -229,6 +229,17 @@ def convert(lines, generic_too):
     return block, hide, allow, skipped
 
 
+def settle(path):
+    """Waits until a file or folder is on the disk: after a power cut it would be there, but empty."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass                                # some file systems cannot do this for folders
+    finally:
+        os.close(fd)
+
+
 def write(out, name, rules, allow):
     fresh = []
     try:
@@ -238,6 +249,7 @@ def write(out, name, rules, allow):
             fresh.append(os.path.join(out, "%s-%d.json" % (name, len(fresh))))
             with open(fresh[-1] + ".tmp", "w") as f:
                 json.dump(rules[i:i + SHARD] + allow, f, separators=(",", ":"))
+            settle(fresh[-1] + ".tmp")
     except BaseException:                   # a full disk: the old rules stay
         for path in fresh:
             if os.path.exists(path + ".tmp"):
@@ -245,6 +257,7 @@ def write(out, name, rules, allow):
         raise
     for path in fresh:
         os.replace(path + ".tmp", path)
+    settle(out)
     for f in os.listdir(out):
         if re.match(name + r"-\d+\.json$", f) and os.path.join(out, f) not in fresh:
             os.remove(os.path.join(out, f))
@@ -272,6 +285,7 @@ def fetch(url, limit=30 * 1024 * 1024, seconds=3600):
 def replace_file(path, text):
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write(text)
+    settle(path + ".tmp")
     os.replace(path + ".tmp", path)
 
 
@@ -282,7 +296,7 @@ def security(directory):
     for name, url in SECURITY.items():
         try:
             lines = fetch(url).splitlines()
-            hosts = sorted({m[1].lower() for m in map(HOSTS_LINE.match, lines) if m} - LOCAL)
+            hosts = sorted({h for m in map(HOSTS_LINE.match, lines) if m for h in m[1].lower().split()} - LOCAL)
             if len(hosts) < 100:
                 raise ValueError("suspiciously few hosts")
             updated = next((l.split(":", 1)[1].strip() for l in lines[:12]
@@ -330,17 +344,19 @@ def custom(out, ident, source):
     if re.match(r"^https://", source):
         lines = fetch(source).splitlines()
     else:
-        with open(os.path.expanduser(source), encoding="utf-8", errors="replace") as f:
-            lines = f.read(30 * 1024 * 1024).splitlines()
+        with open(os.path.expanduser(source), "rb") as f:
+            data = f.read(30 * 1024 * 1024)
+        wide = data[:2] in (b"\xff\xfe", b"\xfe\xff")         # as some editors on Windows save
+        lines = data.decode("utf-16" if wide else "utf-8", errors="replace").splitlines()
     first = next((l.strip().lower() for l in lines if l.strip()), "")
     if first.startswith(("<!doctype", "<html", "<head", "<?xml")):
         sys.exit("that is a web page, not a block list")
     hosts, rest = [], []
     for line in lines:
-        line = line.strip()
+        line = line.replace("\0", "").strip(" \t\ufeff")         # the engine refuses the whole list for one NUL
         m = HOSTS_LINE.match(line)
         if m:
-            hosts.append(m[1].lower())
+            hosts += m[1].lower().split()
         elif re.match(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$", line, re.I):   # a bare host name
             hosts.append(line.lower())
         elif line and not re.match(r"#+(\s|$)", line):       # "## Section" is a comment too

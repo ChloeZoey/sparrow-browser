@@ -43,7 +43,8 @@ static gint64 lists_updated_at(void) {
         if (g_stat(dir, &st) == 0) t = st.st_mtime;
         g_free(dir);
     }
-    return t;
+    /* a time to come was written while the clock was wrong: it would put off every update */
+    return t < 0 || t > g_get_real_time() / G_USEC_PER_SEC + 86400 ? 0 : t;
 }
 
 static int update_days(void) {

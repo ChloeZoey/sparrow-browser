@@ -41,17 +41,48 @@ Tried and left out because they measured no saving: turning off audio/video,
 background workers or link preloading, and a "use more memory to save processor
 time" engine mode.
 
-Under a hard memory limit with no swap, the sites above opened one after another in one tab:
+### How little memory is enough
 
-- **Earlier measurement:** at 700 MB all loaded; at 512 MB all except YouTube, whose page ran
-  out of memory (the browser kept running when only the page process was killed). With the
-  simple view, YouTube search and a video page worked under the same limit.
-- **December 2026** (`tests/memlimit.sh`, Wikipedia, BBC News, Guardian, Mastodon, YouTube):
-  at 512 MB all loaded; at 384 MB Mastodon's page ran out of memory in every run, and YouTube
-  still loaded after it.
+Measured on 2026-12-29 on a whole small computer (`tests/torture/small.sh`): Debian 12 with only a window manager,
+so the system, the desktop and the engine's files all count, as on a real one. The system alone used 50-60 MB.
+Pages opened one after another in one tab: a light page (NPR's text version), a Wikipedia article, the
+Guardian, BBC News, YouTube. "Swap" means compressed swap in memory (zram, half the memory's size).
 
-The limit covers the browser alone. A real machine also has to fit the system
-and desktop, so plan on swap or zram.
+| Memory | Swap | Light page, Wikipedia | Guardian, BBC, YouTube |
+|---|---|---|---|
+| 1 GB | none | fine | fine, about 260 MB left |
+| 512 MB | none | fine | all load; tight from the second on, YouTube slow |
+| 384 MB | none | fine | too much for the Guardian; BBC and YouTube loaded |
+| 320 MB | none | fine | the same |
+| 256 MB | none | work; Wikipedia takes four times as long to open | too much |
+| 256 MB | zram | work | too much for the Guardian |
+| 192 MB | zram | light page works, Wikipedia is slow | very slow or not at all |
+| 160 MB | zram, and the savers below | load, too slow to use | not tried |
+| 192 MB and less | none | not usable | not usable |
+
+- **Comfortable:** 1 GB. **Any site, one at a time:** 512 MB. **Light sites:** 256 MB, or 192 MB with zram.
+- "Too much" means the page is paused or ended; Sparrow 0.1.5 itself stayed up in every run
+  from 256 MB, and from 192 MB with zram.
+- The very first start, which prepares the block lists, worked at 384 MB without swap and at 256 MB with zram.
+  At 256 MB without swap and at 192 MB with zram the system ended that work: Sparrow ran, but without blocking ads (the
+  shield is orange then).
+- The savers "no compiler for scripts", "block scripts from other sites", "load boxes when clicked" and
+  "system allocator" together did not make 192 MB without swap usable.
+- This computer was emulated, so its times say nothing about yours. A real one with an old hard disk waits
+  longer when it is short of memory. A full desktop (GNOME, KDE) needs several hundred MB more.
+
+**Pausing a page that is too heavy** (new in 0.1.5). Without swap, a computer short of memory drops parts of all
+programs and reads them back from the disk, over and over. With the Guardian loading, time until a new tab appeared:
+
+| Memory | without the pause | with it |
+|---|---|---|
+| 256 MB | more than 337 s, until the system ended the page | 3-4 s once paused (its page complete after 49 s) |
+| 384 MB | 266 s, until the system ended the page | 36 s once paused |
+
+The pause comes after half a minute of this. The emulated computer was about 27 times slower than the one it ran on.
+
+Earlier, with a limit on the browser alone (`tests/memlimit.sh`): at 512 MB all sites loaded, at 384 MB
+Mastodon's page ran out of memory in every run.
 
 ## The memory and CPU pass
 

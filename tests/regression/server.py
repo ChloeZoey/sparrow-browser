@@ -1,8 +1,21 @@
 import http.server
 import struct, zlib, sys
-def png(w,h):
+def png(w,h,rgb=b'\x20\x80\xd0'):
+    if not rgb:                 # one bit a pixel: a gigabyte once unpacked, from a small file
+        z=zlib.compressobj(9); c=lambda t,b: struct.pack('>I',len(b))+t+b+struct.pack('>I',zlib.crc32(t+b))
+        return b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,1,0,0,0,0))+c(b'IDAT',b''.join(z.compress(bytes(w//8+1)) for _ in range(h))+z.flush())+c(b'IEND',b'')
     c=lambda t,b: struct.pack('>I',len(b))+t+b+struct.pack('>I',zlib.crc32(t+b))
-    return b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress((b'\0'+b'\x20\x80\xd0'*w)*h))+c(b'IEND',b'')
+    return b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress((b'\0'+rgb*w)*h))+c(b'IEND',b'')
+def icon(kind):               # green squares; the site's /favicon.ico is blue
+    import base64
+    bmp=struct.pack('<IiiHHIIiiII',40,48,48,1,24,0,0,0,0,0,0)+b'\x00\xa0\x00'*48*48
+    dib=struct.pack('<IiiHHIIiiII',40,16,32,1,32,0,0,0,0,0,0)+b'\x00\xa0\x00\xff'*256+bytes(64)
+    ico=lambda b,n: struct.pack('<HHH',0,1,1)+struct.pack('<BBBBHHII',n,n,0,0,1,32,len(b),22)+b
+    return {'png':lambda: png(48,48,b'\x00\xa0\x00'),'ico':lambda: ico(png(48,48,b'\x00\xa0\x00'),48),'icobmp':lambda: ico(dib,16),
+      'gif':lambda: b'GIF89a\x01\0\x01\0\x80\0\0\0\xa0\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;','bmp':lambda: b'BM'+struct.pack('<IHHI',54+len(bmp)-40,0,0,54)+bmp,
+      'jpg':lambda: base64.b64decode('''/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYxLjE5LjEwMQD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABNAAEBAAAAAAAAAAAAAAAAAAAABgEBAQEAAAAAAAAAAAAAAAAAAAYHEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAMAAwAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AnQESzwAAAAAAAAAAAAAAAB//2Q=='''),
+      'webp':lambda: base64.b64decode('''UklGRlAAAABXRUJQVlA4IEQAAADQAwCdASowADAAPpFIn0ulpCKho4gAsBIJZwDNdoB+AAAc1HqlBAAA/urUf/8WcjEdnm//mCV+QbxEW3TIiaJR3LIAAA=='''),
+      'huge':lambda: png(16000,16000,None),'hugeico':lambda: ico(png(16000,16000,None),0),'junk':lambda: b'\x89PNG\r\n\x1a\n'+b'x'*400}[kind]()
 PAGE="""<title>img</title><body style=margin:0>
 <img src=/i/big.png width=300 height=200><br>
 <a href=/elsewhere><img src=/i/biglink.png width=300 height=150></a><br>
@@ -53,6 +66,13 @@ class H(http.server.BaseHTTPRequestHandler):
         elif p=='/pop1': self.send("<title>pop opener</title><button style='position:absolute;left:0;top:0;width:500px;height:400px' onclick=\"window.open('/pop2')\">open</button>")
         elif p=='/pop2': self.send("<title>x</title><body style=margin:0><textarea style='width:700px;height:500px' oninput=\"document.title='typed='+value\"></textarea><script>const o=opener;document.title='popup, same as its opener: agent '+(o.navigator.userAgent==navigator.userAgent)+' audio '+(typeof o.AudioContext==typeof AudioContext)+' camera '+(typeof o.navigator.mediaDevices==typeof navigator.mediaDevices)</script>")
         elif p=='/long': self.send('<title>long</title><style>p{break-after:page}</style>'+''.join('<p>Sheet %d'%i+' words to fill the line'*60 for i in range(2500)))
+        elif p.startswith('/ticks'): self.send("<title>ticks</title><body style=height:600px><script>let n=0;setInterval(()=>document.title='ticks '+ ++n,500)</script>")
+        elif p=='/bighash': self.send("<title>big hash</title><script>onload=()=>setTimeout(()=>{location.hash='x'.repeat(1e6)},500)</script>")
+        elif p.startswith('/trap'): self.send("""<title>trap</title><body style="height:600px"><script>
+const q=location.search,add=(n,u,t)=>{for(let i=0;i<n;i++){const a=document.body.appendChild(document.createElement('a'));a.href=u+i;if(t)a.target='_blank'}};
+if(q=='?mails')add(20,'mailto:a@b.example?subject=');if(q=='?links')add(20,'/linked?',1);if(q=='?app')add(1,'zoommtg:join?x=');
+document.onclick=e=>{if(e.isTrusted)document.querySelectorAll('a').forEach(a=>a.click())};
+if(q=='?later')setTimeout(()=>location='/dl',3000);if(q=='?print')setInterval(print,300)</script>""")
         elif p=='/readcookie': self.send("<title>x</title><script>document.title='cookie=['+document.cookie+']'</script>")
         elif p=='/js': self.send("<title>js-off</title><script>document.title='js-on'</script>")
         elif p=='/dl': self.send('date,amount\n1,2\n',[('Content-Disposition','attachment; filename="../statement.csv"')],'text/csv')
@@ -84,6 +104,26 @@ class H(http.server.BaseHTTPRequestHandler):
         elif p=='/themed': self.send('<title>x</title><body><h1>Heading</h1><div id=c></div><img src=/slow.png><script>onload=()=>{setTimeout(()=>{document.title="inverted="+document.documentElement.hasAttribute("data-sw-dark")},3000)};setTimeout(()=>{document.body.style.cssText="background:#111;color:#ddd";c.innerHTML="<p style=font-size:30px>Themed text paragraph</p>".repeat(12)},400)</script>')
         elif p=='/slow.png':
             import time; time.sleep(2); self.send_response(200); self.send_header('Content-Type','image/png'); self.end_headers(); self.wfile.write(png(20,20))
+        elif p.startswith('/pic?'):
+            k,_,cors=p[5:].partition('&'); print('PIC', k, flush=True)
+            if k=='missing': return self.send_error(404)
+            if k=='login':
+                self.send_response(401); self.send_header('WWW-Authenticate','Basic realm="icon"'); self.send_header('Content-Length','0'); self.end_headers(); return
+            self.send_response(200); self.send_header('Content-Type','image/x-icon')
+            if cors: self.send_header('Access-Control-Allow-Origin','*')
+            self.end_headers()
+            try:
+                if k=='endless':
+                    n=0; part=icon('png')+bytes(65536)
+                    while n<4e7: self.wfile.write(part); n+=len(part); __import__('time').sleep(.01)
+                else: self.wfile.write(icon(k))
+            except OSError: pass
+            if k=='endless': print('ENDLESS stopped after %d MB'%(n/1e6), flush=True)
+        elif p.startswith('/icon?'):
+            k=p[6:]; other='http://'+('127.0.0.1' if 'localhost' in self.headers['Host'] else 'localhost')+':8765'
+            href={'other':other+'/pic?png','othercors':other+'/pic?png&cors','csp':'/pic?png','svg':'/x.svg','changed':'/favicon.ico'}.get(k,'/pic?'+k)
+            self.send('<title>icon %s</title><link rel="shortcut icon" href="%s">'%(k,href)+("<script>setTimeout(()=>{document.querySelector('link').href='/pic?png';document.title='changed'},12000)</script>" if k=='changed' else ''),
+                      [('Content-Security-Policy',"default-src 'none'")] if k=='csp' else [])
         elif p=='/favicon.ico':
             print('FAV', flush=True); self.send_response(200); self.send_header('Content-Type','image/png'); self.end_headers(); self.wfile.write(png(32,32))
         elif p=='/redir': self.send_response(302); self.send_header('Location','http://localhost:8765/bad'); self.end_headers()
