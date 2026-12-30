@@ -9,6 +9,8 @@ P
 }
 set_state() { sed -i "/^$1=/d; s/^\[setup\]/[setup]\n$1=$2/" "$HOME/.local/share/sparrow/setup.ini"; }
 running() { pgrep -x sparrow-bin | tail -1; }
+# a restart keeps the process number, so ask which program file it runs: the replaced one is "(deleted)"
+program() { local p; for p in $(pgrep -x sparrow-bin); do readlink /proc/$p/exe; done | sort -u | tr '\n' ' '; }
 wait_text() { for i in $(seq ${3:-40}); do $1 2>/dev/null | grep -q "$2" && return; sleep 1; done; echo "waited in vain for $2"; }
 
 # starts and waits until GitHub has been asked and the bar is there
@@ -34,7 +36,7 @@ part_strange() {        # answers that are none, and a wrong clock
 part_update() {
     found; pkexec_is 'exit 126'; at $UPDATE 6; echo "password window closed: $(bar), installed: $(installed)"; shot update-dismissed
     pkexec_is 'shift; sleep 3; exec "$@"'; at $UPDATE 1.5; shot update-busy; wait_text installed 9.8.7; sleep 2; shot update-done; echo "installed: $(installed) | asked pkexec for: $(tail -1 "$D/pkexec.log" | sed "s#$D#D#g; s/[0-9a-f]\{64\}/SHA/")"
-    echo "left in the user's folder: $(ls "$HOME/.cache/sparrow/update" 2>/dev/null | wc -l)"; old=$(running); at 80 82 9; echo "restarted: $([ "$(running)" != "$old" ] && echo yes || echo no), $(bar)"
+    echo "left in the user's folder: $(ls "$HOME/.cache/sparrow/update" 2>/dev/null | wc -l)"; echo "before the restart: $(program)"; at 80 82 9; echo "after it: $(program)| $(bar)"
     sleep 25; xdotool key ctrl+l; sleep 0.5; xdotool type sparrow:about; xdotool key Return; sleep 3; shot update-about; kill $(running)
 }
 part_terminal() {       # no pkexec, as on many small systems
