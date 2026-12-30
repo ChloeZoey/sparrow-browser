@@ -89,6 +89,8 @@ Put them here, not in `/tmp` or a scratch folder.
 
 ## Missing dependencies and the launcher
     tests/deps/run.sh
+    tests/update/helper.sh                  downloading and installing a new version: damaged, forged and hostile answers
+    tests/update/window.sh [part...]        its bar, from the reminder to the restarted new version (parts: parts.sh)
 
 About a minute, on a virtual screen, against pretend Debian, Fedora and postmarketOS systems with a pretend
 password prompt: it installs nothing. Prints the commands that would have run.

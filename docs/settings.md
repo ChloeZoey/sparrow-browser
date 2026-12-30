@@ -12,7 +12,7 @@ window opens on the page used last; the shield's *Blocking settings...* opens Ad
 
 | Page | What is there |
 |---|---|
-| General | start page, reopen tabs; search engine and search shortcuts (!bangs); middle-click scrolling |
+| General | start page, reopen tabs; search engine and search shortcuts (!bangs); middle-click scrolling; reminder of new versions |
 | Appearance | dark mode and darkening other sites; the count on the shield |
 | Page content | pictures (click to load); JavaScript, scripts from other sites; embedded boxes, web fonts and video; mobile versions, simple view for articles, light versions of busy sites. The defaults that each site's own settings can override |
 | Ads and blocking | ads and trackers, cookie notices; keeping the lists up to date; your own lists |

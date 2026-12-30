@@ -891,3 +891,17 @@ compiler's memory checks. About 15 million random inputs, 190 hostile pages, 450
 - Known and left, in the engine or GTK: a tooltip of 5 MB or a list with 20,000 entries blocks the window; about 22 KB stay
   behind for each closed tab; 1,500 open tabs take 19 s to start and more than 8 s to close. Once or twice in several hundred ends
   a process printed "corrupted double-linked list" while closing; it could not be brought about again.
+
+## New versions (0.1.6, 2026-12-29)
+- **Reminder:** once a week one question to GitHub's list of releases (5 KB). "releases/latest" cannot be used: it leaves out
+  pre-releases, and all have been that so far. A release counts once its zip is there. The bar waits for ten seconds without input, as it moves the page.
+- **Update now** (`newer.h`, `tools/update-sparrow.py`): fetched as the user, checked against GitHub's SHA-256, then `pkexec` runs the
+  copy in `/usr/local/share/sparrow` that only root can change. It reads the zip once, checks it again and unpacks it from
+  memory into a folder of root's, so a file exchanged in between is refused; so are older versions, links and names outside the folder.
+- Tested (`tests/update/`): eight kinds of answers, twelve kinds of downloads, nine installations; the way from the reminder to
+  the restarted new version, a dismissed password, no password dialog, no terminal, a wrong clock; with the memory checks too. The bar
+  on Debian 12 and Alpine. Not tested: a real password dialog, a real update from GitHub (there is no later version yet), compiling on Alpine through it.
+- **Looked into and left out: updating without asking.** Sparrow belongs to root in `/usr/local`, so that needs a service that runs as
+  root all the time, and anybody who got into the GitHub account would then be root on every computer without a click. It would
+  need signed releases first. The better way for that is a package source (apt, apk) of Sparrow's own: signed, and updated together with the system.
+- `s21` once said that the page after a paused one "stands still". Not seen again in four whole runs and 20 tries of that step; cause unknown.

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Makes the zip for testers: release/sparrow-test-DATE.zip. Only what is listed here goes in,
-so tests, QA notes and build products stay behind. Uses no temporary folder."""
+so tests, QA notes and build products stay behind. Uses no temporary folder.
+
+On GitHub it must be called sparrow-browser-VERSION.zip in a release with the tag vVERSION, with the version of
+sparrow.c: "Update now" looks for exactly that (tools/update-sparrow.py)."""
 import datetime, glob, os, subprocess, sys, zipfile
 
 release = os.path.dirname(os.path.abspath(__file__))
@@ -12,7 +15,7 @@ for arch in ("amd64", "arm64"):
 wanted = ["*.c", "*.h", "*.js", "Makefile", "sparrow.desktop", "README.md", "docs/*.md",
           "icons/**/*", "light/**/*", "filters/**/*", "portal/*.tsv",
           "tools/make-filters.py", "tools/make-portal.py", "tools/get-ytdlp.py",
-          "tools/userdata.py", "tools/sparrow-launcher.sh", "LICENSE"]
+          "tools/userdata.py", "tools/update-sparrow.py", "tools/sparrow-launcher.sh", "LICENSE"]
 
 files = {}
 for pattern in wanted:

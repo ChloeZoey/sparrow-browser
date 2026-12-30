@@ -1,4 +1,4 @@
-Sparrow Browser 0.1.5: a web browser for very small computers (test version)
+Sparrow Browser 0.1.6: a web browser for very small computers (test version)
 https://github.com/ChloeZoey/sparrow-browser
 
 INSTALL
@@ -22,6 +22,11 @@ PHONES (postmarketOS)
   package: the postmarketos folder has an APKBUILD; its first lines say how.
   On a narrow screen Sparrow uses a phone layout: the main buttons at the bottom, a Tabs
   button with the list of tabs, and a long press on Back, Forward or Tabs for their lists.
+
+NEW VERSIONS
+  Sparrow asks GitHub once a week whether there is a newer version, and shows a bar with
+  "Update now" (Settings, General turns it off). New in 0.1.6: please tell us how the first
+  update went, above all if the password question or the terminal did not appear.
 
 TRY WITHOUT INSTALLING
   If the system already has WebKitGTK 4.1 (64-bit PCs only):

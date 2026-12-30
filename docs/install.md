@@ -47,6 +47,21 @@ Installing `mpv` needs your password. Sparrow asks through `pkexec` if your
 desktop has a password dialog, otherwise it opens a terminal running
 `sudo apt install mpv`.
 
+## New versions
+
+From 0.1.6 on, Sparrow asks GitHub once a week for the number of the newest version, and shows a bar when there is one:
+
+- **Update now** downloads it (about 3 MB), checks it, asks for your password and installs it; then restart Sparrow.
+  Where there is no password dialog, and on systems where Sparrow has to be compiled (postmarketOS, Alpine, 32-bit),
+  this goes on in a terminal window. Settings, bookmarks and open tabs stay.
+- **What is new** opens that version's page. **Later** is quiet for three days, **Skip** until the version after it.
+
+Nothing is downloaded or installed without a click. "Update now" is there only for a Sparrow installed with
+`install.sh` or `sudo make install`; one from a package or run from its folder only tells you. To turn the reminder off, or to check at once:
+**Settings, General, New versions of Sparrow**. Versions before 0.1.6 have to be updated by hand, the way they were installed.
+
+The web engine is not part of this: it is updated with your system.
+
 ## Troubleshooting
 
 Settings, **Troubleshooting**: preview the first-launch screen, show the video

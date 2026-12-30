@@ -125,6 +125,7 @@ static gboolean list_schedule_tick(gpointer d) {
         security_checked = now;
         refresh_security();
     }
+    nv_tick(now);
     if (cache_refresh_tick(now)) return G_SOURCE_CONTINUE;
     if (!automatic || B.updating || B.ads.busy || B.annoy.busy || B.custom.busy || setup_active())
         return G_SOURCE_CONTINUE;

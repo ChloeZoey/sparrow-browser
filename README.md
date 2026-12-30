@@ -62,6 +62,8 @@ postmarketOS and Alpine: see [Phones and postmarketOS](docs/phones.md).
 Then run `sparrow`, or pick it from the menu. It also runs straight from the
 build folder with `./sparrow`.
 
+Sparrow tells you when there is a new version, and can install it for you.
+
 Something missing, or the first start? See [Installing and first start](docs/install.md).
 
 ## Documentation

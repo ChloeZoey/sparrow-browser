@@ -34,7 +34,7 @@ ext/sparrow-images.so: images-ext.c clean.h https.h
 		$$(pkg-config --cflags webkit2gtk-web-extension-4.1) $< -o $@ \
 		$(HARDENLD) $(LDFLAGS) $$(pkg-config --libs webkit2gtk-web-extension-4.1)
 
-sparrow: sparrow.c images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h icon.js.h portal.h lighter.h bangs.h optimize.h speedups.h bookmarks.h userdata.h graphics.h clean.h system-check.h deps.h benchmark.h benchmark-ui.h menus.h errors.h perf.h pause.h site-icon.h downloads.h storage.h art.h https.h doh.h updater.h
+sparrow: sparrow.c images.js.h dark.js.h autoscroll.js.h youtube.js.h prefetch.js.h icon.js.h portal.h lighter.h bangs.h optimize.h speedups.h bookmarks.h userdata.h newer.h graphics.h clean.h system-check.h deps.h benchmark.h benchmark-ui.h menus.h errors.h perf.h pause.h site-icon.h downloads.h storage.h art.h https.h doh.h updater.h
 	$(CC) $(CFLAGS) $(HARDEN) -fPIE -pie $(WARN) $(CPPFLAGS) $$(pkg-config --cflags $(PKGS)) $< -o $@ \
 		$(HARDENLD) -Wl,--gc-sections -Wl,--as-needed $(LDFLAGS) $$(pkg-config --libs $(PKGS)) -lm
 
@@ -59,6 +59,11 @@ install-files:
 	install -Dm644 tools/make-filters.py "$(DESTDIR)$(PREFIX)"/share/sparrow/make-filters.py
 	install -Dm644 tools/get-ytdlp.py "$(DESTDIR)$(PREFIX)"/share/sparrow/get-ytdlp.py
 	install -Dm644 tools/userdata.py "$(DESTDIR)$(PREFIX)"/share/sparrow/userdata.py
+	install -Dm644 tools/update-sparrow.py "$(DESTDIR)$(PREFIX)"/share/sparrow/update-sparrow.py
+	# which version is installed: read by that program and by a Sparrow that is still running
+	sed -n 's/^#define SPARROW_VERSION "\(.*\)"/\1/p' sparrow.c > sparrow-version
+	install -Dm644 sparrow-version "$(DESTDIR)$(PREFIX)"/share/sparrow/version
+	rm -f sparrow-version
 	install -Dm644 -t "$(DESTDIR)$(PREFIX)"/share/sparrow/light light/*
 	# named after the application ID, which Wayland shells (Phosh, Plasma) match it by
 	install -Dm644 sparrow.desktop "$(DESTDIR)$(PREFIX)"/share/applications/io.github.ChloeZoey.SparrowBrowser.desktop

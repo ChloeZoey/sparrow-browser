@@ -438,6 +438,12 @@ static void update_placeholder(void);
 static void install_mpv(void);
 static gboolean deps_check(gpointer d);
 static GtkWidget *deps_bar_new(void);
+static GtkWidget *newer_bar_new(void);
+static void newer_section(GtkWidget *box);
+static void newer_bar_layout(gboolean phone);
+static char *newer_version(void);
+static void nv_tick(gint64 now);
+static gboolean nv_start(gpointer d);
 static void setup_video(void);
 static void setup_offer_test(void);
 static gboolean setup_active(void);
@@ -1047,7 +1053,7 @@ static void bench_page(GString *s);
 /* sparrow:about: what Sparrow is, what it runs on (worth copying into a problem report),
  * where it keeps its data, and whose work it uses. */
 #ifndef SPARROW_VERSION
-#define SPARROW_VERSION "0.1.5"
+#define SPARROW_VERSION "0.1.6"
 #endif
 
 static void about_row(GString *s, const char *name, const char *value) {
@@ -1071,8 +1077,12 @@ static void about_page(GString *s) {
     g_string_append(s, bird);
     g_free(bird);
     g_string_append(s, " Sparrow Browser</h2><p class=dim>Version " SPARROW_VERSION " &middot; "
-        "<a href='https://github.com/ChloeZoey/sparrow-browser'>github.com/ChloeZoey/sparrow-browser</a></p>"
-        "<p>A small web browser for old computers and phones. It is not a new engine: it is a "
+        "<a href='https://github.com/ChloeZoey/sparrow-browser'>github.com/ChloeZoey/sparrow-browser</a></p>");
+    char *newer = newer_version();
+    if (newer) g_string_append_printf(s, "<p><b>Sparrow %s is out:</b> <a href='https://github.com/ChloeZoey/"
+                                      "sparrow-browser/releases/tag/v%s'>what is new</a></p>", newer, newer);
+    g_free(newer);
+    g_string_append(s, "<p>A small web browser for old computers and phones. It is not a new engine: it is a "
         "thin program on top of your system's WebKitGTK, so security fixes for the engine "
         "arrive with your normal system updates. <b>Keep the system updated</b>, especially "
         "if you use Sparrow for banking.</p>"
@@ -6330,6 +6340,7 @@ static void close_settings_window(void) {
 #include "optimize.h"
 #include "speedups.h"
 #include "userdata.h"
+#include "newer.h"
 
 static void on_bench_button(GtkButton *b, gpointer d) {
     gboolean results = d != NULL;
@@ -6650,6 +6661,7 @@ static GtkWidget *general_page(void) {
         "Middle-click an empty part of a page, then move the mouse: the page scrolls faster "
         "the farther you move. Click or press a key to stop. Links still open in a new tab.",
         FALSE);
+    newer_section(box);
     return box;
 }
 
@@ -8382,6 +8394,7 @@ static void move_child(GtkWidget *w, GtkWidget *to, int pos, gboolean expand) {
 static void set_compact(gboolean on) {
     if (on == C.on || !C.bottom) return;
     C.on = on;
+    newer_bar_layout(on);
     if (on) {               /* bottom: Back Forward Tabs Simple-view Shield Menu */
         move_child(B.back, C.bottom, 0, TRUE);
         move_child(B.fwd, C.bottom, 1, TRUE);
@@ -8583,6 +8596,7 @@ static void build_window(void) {
     gtk_overlay_add_overlay(GTK_OVERLAY(stack), B.notice);
     gtk_box_pack_start(GTK_BOX(root), B.banner, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), deps_bar_new(), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(root), newer_bar_new(), FALSE, FALSE, 0);
     C.browser = stack;
     C.switcher = switcher_new();
     C.stack = gtk_stack_new();
@@ -8818,6 +8832,7 @@ static int on_command_line(GApplication *app, GApplicationCommandLine *cl, gpoin
         spare_sync();
         g_timeout_add_seconds(5, memory_watch, NULL);
         g_timeout_add_seconds(2, deps_check, NULL);       /* anything this system lacks? */
+        g_timeout_add_seconds(3, nv_start, NULL);         /* a newer Sparrow, found earlier? */
         if (g_getenv("SPARROW_SKIP_SETUP")) {            /* for testing */
             start_filters(&B.ads);
         } else if (!have_state("ran")) {

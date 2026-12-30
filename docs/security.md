@@ -20,6 +20,11 @@ What Sparrow cannot do for you:
 - The video helper is checked against a checksum published with it. That
   catches a damaged download, not a tampered release.
 - Block lists are fetched over HTTPS and are not signed.
+- "Update now" checks a new Sparrow against the checksum GitHub gives for it, once as you and again as root, right
+  before installing. That catches damaged downloads and files changed on your computer. Releases are not signed: somebody
+  who took over the project's GitHub account could publish a harmful version, as with a download by hand.
+- The reminder of new versions asks GitHub once a week, which then sees your internet address and that Sparrow is used
+  there. It can be turned off (Settings, General).
 - Nothing is encrypted on disk beyond file permissions: anyone who can use your
   account can read your cookies and bookmarks.
 - This was tested by its author's own QA with hostile test pages. It has had no

@@ -127,7 +127,8 @@ static void install_terminal_closed(GObject *o, GAsyncResult *r, gpointer d) {
     installer_end(RUN_IN_TERMINAL);
 }
 
-static void install_in_terminal(void) {
+/* The script in a window of the first terminal program found; NULL: there is none */
+static GSubprocess *open_terminal(const char *script) {
     /* each terminal has its own way of being given a command */
     static const char *const terminals[][2] = {
         { "x-terminal-emulator", "-e" }, { "gnome-terminal", "--" }, { "ptyxis", "--" },
@@ -136,6 +137,15 @@ static void install_in_terminal(void) {
         { "kgx", "--" }, { "foot", "--" },          /* postmarketOS: Phosh, Sxmo */
         { "xterm", "-e" },
     };
+    GSubprocess *p = NULL;
+    for (guint i = 0; !p && i < G_N_ELEMENTS(terminals); i++)
+        if (have_program(terminals[i][0]))
+            p = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, NULL, terminals[i][0], terminals[i][1],
+                                 "sh", "-c", script, NULL);
+    return p;
+}
+
+static void install_in_terminal(void) {
     char *install = pkg_family() == PKG_FEDORA ? g_strdup_printf("dnf install %s", installer.names)
         : pkg_family() == PKG_ALPINE ? g_strdup_printf("apk add %s", installer.names)
         : g_strdup_printf("apt-get update; apt-get -o DPkg::Lock::Timeout=300 install %s", installer.names);
@@ -143,11 +153,7 @@ static void install_in_terminal(void) {
                   : have_command("doas") ? g_strdup_printf("doas sh -c '%s'", install)
                                          : g_strdup_printf("su -l -c '%s'", install);     /* root's own PATH, or dpkg refuses */
     char *script = g_strconcat(as_root, "; echo; echo 'Press Enter to close.'; read x", NULL);
-    GSubprocess *p = NULL;
-    for (guint i = 0; !p && i < G_N_ELEMENTS(terminals); i++)
-        if (have_program(terminals[i][0]))
-            p = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, NULL, terminals[i][0], terminals[i][1],
-                                 "sh", "-c", script, NULL);
+    GSubprocess *p = open_terminal(script);
     g_free(script);
     g_free(as_root);
     g_free(install);
